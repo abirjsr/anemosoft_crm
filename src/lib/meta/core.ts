@@ -1,3 +1,34 @@
+type GraphRow = {
+  id: string;
+  name: string;
+  account_id: string;
+  account_status: number;
+  currency: string;
+  spend_cap: string;
+  amount_spent: string;
+  access_token: string;
+  instagram_business_account: {
+    id: string;
+    username: string;
+    name: string;
+    profile_picture_url: string;
+  };
+  tasks: string[];
+  status: string;
+  permission: string;
+  objective: string;
+  daily_budget: string;
+};
+type GraphResponse = {
+  data: GraphRow[];
+  paging?: { next?: string; cursors?: { after: string } };
+  id: string;
+  access_token: string;
+  expires_in: number;
+  message_id: string;
+  status_code: string;
+  success: boolean;
+};
 import { supabaseAdmin } from '@/lib/ai/admin-client';
 import { decrypt } from '@/lib/whatsapp/encryption';
 export const db = supabaseAdmin;
@@ -56,7 +87,7 @@ export async function graph(
   params: Record<string, string> = {},
   write = false,
   round = 0
-): Promise<Record<string, any>> {
+): Promise<GraphResponse> {
   check(/^[\w/]+$/.test(path));
   const body = new URLSearchParams(params);
   const url = 'https://graph.facebook.com/' + version() + '/' + path;
@@ -88,7 +119,7 @@ export async function list(
   fields: string,
   extra: Record<string, string> = {}
 ) {
-  const rows: Record<string, any>[] = [];
+  const rows: GraphRow[] = [];
   let after = '';
   for (let i = 0; i < 50; i++) {
     const r = await graph(path, token, {

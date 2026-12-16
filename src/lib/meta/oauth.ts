@@ -13,6 +13,7 @@ import {
   id,
   str,
   uuid,
+  asset,
   audit,
 } from './core';
 export const scopes: Record<string, string> = {
@@ -274,4 +275,13 @@ export async function choices(module: string, user: string) {
     parent: null as string | null,
     info: { tasks: p.tasks },
   }));
+}
+
+export async function probe(account: string, key: string, module: string) {
+  scope(module);
+  const item = await asset(account, key, module);
+  const edge = (item.kind === 'ads' ? 'act_' : '') + id(item.remote);
+  const remote = await graph(edge, item.token, { fields: 'id' });
+  check(remote.id === edge, 'Reconnect this asset');
+  return { healthy: true };
 }

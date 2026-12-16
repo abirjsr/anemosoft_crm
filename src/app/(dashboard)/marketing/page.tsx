@@ -140,9 +140,14 @@ function Connections({ data, reload }: { data: Data; reload: () => void }) {
               {permissions.map((p) => (
                 <p key={p.module}>
                   {p.module} ·{' '}
-                  {Date.parse(p.expires_at) > Date.now()
+                  {Date.parse(p.expires_at) > data.now
                     ? 'Expires ' + format(p.expires_at)
-                    : 'Reauthorize'}
+                    : 'Reauthorize'}{' '}
+                  <button
+                    onClick={() => api('probe', { id: a.id, module: p.module })}
+                  >
+                    Check access
+                  </button>
                 </p>
               ))}
               {permissions.length ? (
@@ -180,6 +185,7 @@ export default function Marketing() {
       .catch(() => fail(true));
   }, []);
   useEffect(() => {
+    if (process.env.NEXT_PUBLIC_META_ENABLED !== 'true') return;
     const t = setTimeout(() => {
       reload();
       const state = new URLSearchParams(location.search).get('oauth');
@@ -260,9 +266,7 @@ export default function Marketing() {
                       [
                         new Set(
                           data.permissions
-                            .filter(
-                              (p) => Date.parse(p.expires_at) > Date.now()
-                            )
+                            .filter((p) => Date.parse(p.expires_at) > data.now)
                             .map((p) => p.asset)
                         ).size,
                         counts[0],
@@ -307,7 +311,7 @@ export default function Marketing() {
               <p>
                 {
                   data.permissions.filter(
-                    (p) => Date.parse(p.expires_at) < Date.now() + 604800000
+                    (p) => Date.parse(p.expires_at) < data.now + 604800000
                   ).length
                 }{' '}
                 permissions expired or expiring within a week

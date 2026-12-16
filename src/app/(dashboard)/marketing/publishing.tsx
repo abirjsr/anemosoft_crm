@@ -1,3 +1,4 @@
+import Image from 'next/image';
 import { useState } from 'react';
 import {
   addDays,
@@ -289,7 +290,15 @@ export function Composer({
             m.video ? (
               <video key={m.url} controls src={m.url} />
             ) : (
-              <img key={m.url} alt="Selected media" src={m.url} />
+              <Image
+                unoptimized
+                width={640}
+                height={640}
+                className="h-auto w-full"
+                key={m.url}
+                alt="Selected media"
+                src={m.url}
+              />
             )
           )}
         </Panel>

@@ -20,6 +20,7 @@ export type Post = {
 };
 type Grant = { module: string; expires_at: string; asset: string };
 export type Data = {
+  now: number;
   role: string;
   assets: Asset[];
   posts: Post[];

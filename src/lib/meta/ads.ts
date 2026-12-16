@@ -1,3 +1,26 @@
+type AdRequest = {
+  action: string;
+  asset: string;
+  since: string;
+  until: string;
+  name: string;
+  objective: string;
+  parent: string;
+  country: string;
+  placement: string;
+  start: string;
+  end: string;
+  page: string;
+  image: string;
+  body: string;
+  link: string;
+  instagram: string;
+  level: string;
+  remote: string;
+  status: string;
+  budget: number;
+  confirm: boolean;
+};
 import {
   asset,
   audit,
@@ -33,15 +56,20 @@ export function range(since: string, until: string) {
   check(since <= until);
   return { time_range: JSON.stringify({ since, until }), level: 'campaign' };
 }
-function budget(b: Record<string, any>) {
+function budget(b: AdRequest) {
   check(
     b.confirm === true && Number.isSafeInteger(b.budget) && b.budget > 0,
     'Confirm daily budget in account minor units'
   );
   return String(b.budget);
 }
-export async function ads(a: string, u: string, b: Record<string, any>) {
+export async function ads(a: string, u: string, b: AdRequest) {
   const read = b.action === 'report';
+  if ((b.action === 'status' && b.status === 'ACTIVE') || b.action === 'budget')
+    check(
+      process.env.META_ALLOW_SPEND === 'true',
+      'Live spending controls are disabled'
+    );
   const target = await asset(a, b.asset, read ? 'ads_read' : 'ads_manage');
   check(target.kind === 'ads');
   const base = 'act_' + id(target.remote);

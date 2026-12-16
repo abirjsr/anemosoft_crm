@@ -31,17 +31,16 @@ export async function upload(account: string, file: File) {
         )),
     'Invalid JPEG or MP4'
   );
+  const name = str(file.name, 255);
   const path = account + '/' + crypto.randomUUID() + (jpg ? '.jpg' : '.mp4');
   unwrap(await library().upload(path, buf, { contentType: file.type }));
   unwrap(
-    await db()
-      .from('media_assets')
-      .insert({
-        account_id: account,
-        path,
-        mime: file.type,
-        name: str(file.name, 255),
-      })
+    await db().from('media_assets').insert({
+      account_id: account,
+      path,
+      mime: file.type,
+      name,
+    })
   );
 }
 export async function media(account: string, keys: string[]) {
@@ -65,7 +64,20 @@ export function schedule(due: string, zone: string) {
   new Intl.DateTimeFormat('en', { timeZone: str(zone, 80) });
   return new Date(due).toISOString();
 }
-export async function save(a: string, b: Record<string, any>) {
+export async function save(
+  a: string,
+  b: {
+    targets: string[];
+    media: string[];
+    body: string;
+    link: string;
+    request: string;
+    zone: string;
+    due: string;
+    draft: boolean;
+    id?: string;
+  }
+) {
   check(Array.isArray(b.targets) && b.targets.length && b.targets.length <= 20);
   const items = await media(a, b.media);
   const body = b.body ? str(b.body, 2200) : '';
@@ -128,12 +140,10 @@ export async function save(a: string, b: Record<string, any>) {
     );
   } else
     unwrap(
-      await db()
-        .from('social_posts')
-        .upsert(rows, {
-          onConflict: 'account_id,request_id,asset',
-          ignoreDuplicates: true,
-        })
+      await db().from('social_posts').upsert(rows, {
+        onConflict: 'account_id,request_id,asset',
+        ignoreDuplicates: true,
+      })
     );
 }
 export async function change(a: string, key: string, retry: boolean) {

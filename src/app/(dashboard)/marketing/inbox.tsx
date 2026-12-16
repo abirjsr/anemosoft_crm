@@ -14,6 +14,15 @@ export function Inbox({
     [messages, list] = useState<
       { id: string; direction: string; body: string }[]
     >([]);
+  const [busy, lock] = useState(false);
+  async function run(fn: () => Promise<void>) {
+    lock(true);
+    try {
+      await fn();
+    } finally {
+      lock(false);
+    }
+  }
   const thread = data.threads.find((t) => t.id === id);
   const name = (k: string) => data.assets.find((a) => a.id === k)?.name;
   async function open(key: string) {
@@ -83,7 +92,8 @@ export function Inbox({
           <button
             className={id === t.id ? 'primary' : ''}
             key={t.id}
-            onClick={() => open(t.id)}
+            disabled={busy}
+            onClick={() => run(() => open(t.id))}
           >
             {name(t.asset)} · {t.peer}
           </button>
@@ -119,14 +129,19 @@ export function Inbox({
             />
             <div className="flex gap-2">
               <button
-                onClick={() => api('assist', { id }).then((r) => write(r.text))}
+                disabled={busy}
+                onClick={() =>
+                  run(() => api('assist', { id }).then((r) => write(r.text)))
+                }
               >
                 Draft with AI
               </button>
               <button
                 className="primary"
-                disabled={!body}
-                onClick={() => api('reply', { id, body }).then(() => open(id))}
+                disabled={busy || !body}
+                onClick={() =>
+                  run(() => api('reply', { id, body }).then(() => open(id)))
+                }
               >
                 Reply
               </button>

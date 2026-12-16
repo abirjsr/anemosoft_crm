@@ -69,7 +69,23 @@ export async function reply(a: string, key: string, body: string, bot = false) {
       })
   );
 }
-export async function inbound(payload: Record<string, any>) {
+export async function inbound(payload: {
+  object: string;
+  entry: {
+    id: string;
+    messaging?: {
+      message?: {
+        mid: string;
+        is_echo?: boolean;
+        is_deleted?: boolean;
+        text?: string;
+      };
+      recipient: { id: string };
+      sender: { id: string };
+      timestamp: number;
+    }[];
+  }[];
+}) {
   if (!['page', 'instagram'].includes(payload.object)) return;
   const ig = payload.object === 'instagram';
   for (const entry of payload.entry) {
@@ -131,7 +147,20 @@ export async function inbound(payload: Record<string, any>) {
     }
   }
 }
-export async function inbox(a: string, b: Record<string, any>) {
+export async function inbox(
+  a: string,
+  b: {
+    action: string;
+    asset: string;
+    module: string;
+    keyword: string;
+    response: string;
+    exact: boolean;
+    id: string;
+    human: boolean;
+    body: string;
+  }
+) {
   switch (b.action) {
     case 'rule':
       await asset(
@@ -189,12 +218,10 @@ export async function inbox(a: string, b: Record<string, any>) {
     config,
     systemPrompt:
       config.systemPrompt || 'Draft a helpful customer service reply.',
-    messages: history
-      .slice(-10)
-      .map((m) => ({
-        role: m.direction === 'in' ? 'user' : 'assistant',
-        content: m.body,
-      })),
+    messages: history.slice(-10).map((m) => ({
+      role: m.direction === 'in' ? 'user' : 'assistant',
+      content: m.body,
+    })),
   });
   return { text: draft.text };
 }

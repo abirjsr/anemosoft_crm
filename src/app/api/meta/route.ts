@@ -7,7 +7,7 @@ import {
   ForbiddenError,
 } from '@/lib/auth/account';
 import { check, Problem, audit, str, scoped, unwrap } from '@/lib/meta/core';
-import { start, discover, disconnect, origin } from '@/lib/meta/oauth';
+import { probe, start, discover, disconnect, origin } from '@/lib/meta/oauth';
 import {
   checkRateLimit,
   RATE_LIMITS,
@@ -18,7 +18,7 @@ export async function POST(req: Request) {
     return new Response(null, { status: 404 });
   try {
     check(
-      req.headers.get('origin') === origin() && true,
+      req.headers.get('origin') === origin(),
       'Origin or content type rejected'
     );
     const form = req.headers
@@ -47,6 +47,7 @@ export async function POST(req: Request) {
     switch (action) {
       case 'overview':
         result = {
+          now: Date.now(),
           role,
           threads:
             role === 'viewer'
@@ -89,6 +90,9 @@ export async function POST(req: Request) {
       case 'connect':
         check(Array.isArray(b.selection));
         result = await discover(a, u, str(b.module), b.selection);
+        break;
+      case 'probe':
+        result = await probe(a, b.id, str(b.module));
         break;
       case 'disconnect':
         await disconnect(a, b.id);

@@ -124,3 +124,14 @@ it('creates only paused campaigns and validates reporting dates', () => {
   expect(() => range('2027-03-01', '2027-01-02')).toThrow();
   expect(range('2027-01-01', '2027-01-02').level).toBe('campaign');
 });
+
+import { ads } from './ads';
+it('rejects activation and changes to existing budgets while live spending is disabled', async () => {
+  vi.stubEnv('META_ALLOW_SPEND', 'false');
+  for (const action of ['budget', 'status'])
+    await expect(
+      ads('a', 'b', { action, status: 'ACTIVE', confirm: true } as Parameters<
+        typeof ads
+      >[2])
+    ).rejects.toThrow('disabled');
+});
