@@ -3,6 +3,7 @@ import {cookies} from 'next/headers'
 import {encrypt,decrypt} from '@/lib/whatsapp/encryption'
 import {check,env,version,graph,db,scoped,unwrap,list,id,str,uuid,audit} from './core'
 export const scopes:Record<string,string>={
+ instagram:'pages_show_list,pages_read_engagement,instagram_basic,instagram_content_publish',
  facebook:'pages_show_list,pages_read_engagement,pages_manage_posts',
 }
 export function scope(m:string){check(Object.hasOwn(scopes,m));return scopes[m]}
@@ -54,6 +55,13 @@ export async function disconnect(account:string,key:string){
  unwrap(await db().from('meta_asset_permissions').delete().eq('account_id',account).eq('asset',uuid(key)))
 }
 export async function choices(module:string,user:string){
+ if(module.startsWith('instagram')){
+ const linked=await list('me/accounts',user,'id,name,access_token,instagram_business_account{id,username,name,profile_picture_url}')
+ return linked.filter(p=>p.instagram_business_account).map(p=>{
+ const ig=p.instagram_business_account
+ return {kind:'instagram',remote:id(ig.id),parent:id(p.id),name:'@'+ig.username,info:{name:ig.name,photo:ig.profile_picture_url,page:p.name},token:module==='instagram'?user:p.access_token as string}
+ })
+ }
  const pages=await list('me/accounts',user,'id,name,access_token,tasks')
  return pages.map(p=>({kind:'page',remote:id(p.id),name:String(p.name),token:p.access_token as string,parent:null as string|null,info:{tasks:p.tasks}}))
 }

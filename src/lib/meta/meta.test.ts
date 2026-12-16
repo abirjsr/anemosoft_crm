@@ -35,4 +35,9 @@ it('publishes photos and videos on distinct edges',async()=>{
  const f=vi.fn(async(url:string)=>Response.json({id:url}));vi.stubGlobal('fetch',f)
  for(const video of [true,false])expect((await facebook('123','sample','text',null,{url:'https://example.org',video})).id).toContain(video?'/videos':'/photos')
 })
+it('only offers linked professional profiles',async()=>{
+ vi.stubEnv('META_SOCIAL_VERSION','v25.0')
+ vi.stubGlobal('fetch',async()=>Response.json({data:[{id:'222'},{id:'123',instagram_business_account:{id:'456',username:'demo'}}]}))
+ expect(await choices('instagram','sample')).toMatchObject([{parent:'123',remote:'456',name:'@demo'}])
+})
 
