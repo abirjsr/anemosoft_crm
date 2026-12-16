@@ -34,8 +34,12 @@ export async function save(a:string,b:Record<string,any>){
  check(body||items.length||url,'Add content')
  const rows=await Promise.all(b.targets.map(async k=>{
  const target=unwrap(await scoped(a,'meta_assets').eq('id',uuid(k)).single())
+ if(target.kind==='instagram'){
+ check(items.length&&!url,'Instagram requires media and no link attachment')
+ await asset(a,k,'instagram')
+ }else{
  check(target.kind==='page'&&items.length<=1&&!(url&&items.length),'Use one Facebook attachment')
- await asset(a,k,'facebook')
+ await asset(a,k,'facebook')}
  return {account_id:a,request_id:uuid(b.request),asset:k,body,link:url,media:b.media,zone:b.zone,due:schedule(b.due,b.zone),status:b.draft?'draft':'queued'}
  }))
  if(b.id){
@@ -59,10 +63,15 @@ export async function runOne(){
  let patch:Record<string,unknown>
  try{
  const items=await media(p.account_id,p.media)
+ const target=unwrap(await scoped(p.account_id,'meta_assets').eq('id',p.asset).single())
+ if(target.kind==='instagram'){
+ const ig=await asset(p.account_id,p.asset,'instagram')
+ patch=await instagram(ig.remote,ig.token,p.body,items,p.container,p.attempts)
+ }else{
  const a=await asset(p.account_id,p.asset,'facebook')
  const result=await facebook(a.remote,a.token,p.body,p.link,items[0])
- check(result.id,'No publish ID. Check Meta.')
- patch={status:'published',result:result.id,error:null}
+ if(!result.id)throw new Error()
+ patch={status:'published',result:result.id,error:null}}
  }catch(e){
  const retry=e instanceof GraphError&&e.retry&&p.attempts<6
  patch={status:retry?'queued':e instanceof Problem?'dead':'review',error:e instanceof Problem?e.message:'Check remote status before retrying',...(retry?{due:new Date(Date.now()+60000*2**p.attempts).toISOString()}:{})}
@@ -70,4 +79,29 @@ export async function runOne(){
  unwrap(await db().from('social_posts').update(patch).eq('id',p.id).eq('lease',p.lease).eq('status','running').select('id').single())
  unwrap(await db().from('publishing_attempts').update({outcome:patch.status}).eq('lease',p.lease))
  return true
+}
+export async function instagram(remote:string,token:string,caption:string,items:Attachment[],container:string|null,attempts:number){
+ check(items.length&&attempts<=30,'Instagram processing expired')
+ const wait=(container:string)=>({container,status:'queued',due:new Date(Date.now()+60000).toISOString(),error:null})
+ const carousel=items.length>1
+ if(!container){
+ const ids=await Promise.all(items.map(async item=>{
+ const r=await graph(remote+'/media',token,{
+ ...(item.video?{media_type:carousel?'VIDEO':'REELS',video_url:item.url}:{image_url:item.url}),
+ ...(carousel?{is_carousel_item:'true'}:{caption})
+ },true)
+ return str(r.id)
+ }))
+ return wait(carousel?'children:'+ids.join(','):ids[0])
+ }
+ const children=container.startsWith('children:')
+ const ids=container.replace(/^children:/,'').split(',')
+ const states=await Promise.all(ids.map(k=>graph(k,token,{fields:'status_code'})))
+ check(!states.some(s=>['ERROR','EXPIRED'].includes(s.status_code)),'Instagram rejected media')
+ if(states.some(s=>s.status_code==='PUBLISHED'))throw new Error()
+ if(states.some(s=>s.status_code!=='FINISHED'))return wait(container)
+ if(children)return wait(str((await graph(remote+'/media',token,{media_type:'CAROUSEL',children:ids.join(','),caption},true)).id))
+ const result=await graph(remote+'/media_publish',token,{creation_id:container},true)
+ if(!result.id)throw new Error()
+ return {status:'published',result:result.id,error:null}
 }

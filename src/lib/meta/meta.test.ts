@@ -40,4 +40,14 @@ it('only offers linked professional profiles',async()=>{
  vi.stubGlobal('fetch',async()=>Response.json({data:[{id:'222'},{id:'123',instagram_business_account:{id:'456',username:'demo'}}]}))
  expect(await choices('instagram','sample')).toMatchObject([{parent:'123',remote:'456',name:'@demo'}])
 })
+import {instagram} from './posts'
+it('waits for containers before publishing',async()=>{
+ vi.stubEnv('META_SOCIAL_VERSION','v25.0')
+ const f=vi.fn().mockResolvedValueOnce(Response.json({status_code:'IN_PROGRESS'})).mockResolvedValueOnce(Response.json({status_code:'FINISHED'})).mockResolvedValueOnce(Response.json({id:'42'}))
+ vi.stubGlobal('fetch',f)
+ const run=()=>instagram('1','sample','caption',[{url:'https://example.org',video:true}],'123',2)
+ expect((await run()).status).toBe('queued')
+ expect((await run()).status).toBe('published')
+ expect(f).toHaveBeenCalledTimes(3)
+})
 
