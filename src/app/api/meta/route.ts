@@ -1,3 +1,4 @@
+import {ads} from '@/lib/meta/ads'
 import {inbox} from '@/lib/meta/dm'
 import {save,change,upload,media} from '@/lib/meta/posts'
 import {requireRole,UnauthorizedError,ForbiddenError} from '@/lib/auth/account'
@@ -28,6 +29,7 @@ export async function POST(req:Request){
  case 'save':await save(a,b);break
  case 'cancel':case 'retry':await change(a,b.id,action==='retry');break
  case 'rule':case 'removeRule':case 'reply':case 'takeover':case 'history':case 'assist':result=await inbox(a,b);break
+ case 'report':case 'campaign':case 'set':case 'ad':case 'budget':case 'rename':case 'status':result=await ads(a,u,b);break
  default:throw new Problem('Unknown action')
  }
  return Response.json(result??{ok:true})

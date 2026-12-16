@@ -62,4 +62,11 @@ it('blocks stale and future replies and distinguishes exact rules',()=>{
  expect(matches('Hi there',{keyword:'hi',exact:true})).toBe(false)
  expect(matches('Hi there',{keyword:'hi',exact:false})).toBe(true)
 })
+import {campaign,range} from './ads'
+it('creates only paused campaigns and validates reporting dates',()=>{
+ expect(campaign('test','OUTCOME_TRAFFIC').status).toBe('PAUSED')
+ expect(()=>campaign('test','invalid')).toThrow()
+ expect(()=>range('2027-03-01','2027-01-02')).toThrow()
+ expect(range('2027-01-01','2027-01-02').level).toBe('campaign')
+})
 

@@ -6,6 +6,9 @@ export const scopes:Record<string,string>={
  messenger_dm:'pages_show_list,pages_manage_metadata,pages_messaging',
  instagram_dm:'pages_show_list,pages_manage_metadata,pages_read_engagement,instagram_basic,instagram_manage_messages',
  instagram:'pages_show_list,pages_read_engagement,instagram_basic,instagram_content_publish',
+ ads_read:'ads_read',
+ ads_manage:'ads_management',
+ businesses:'business_management',
  facebook:'pages_show_list,pages_read_engagement,pages_manage_posts',
 }
 export function scope(m:string){check(Object.hasOwn(scopes,m));return scopes[m]}
@@ -57,6 +60,14 @@ export async function disconnect(account:string,key:string){
  unwrap(await db().from('meta_asset_permissions').delete().eq('account_id',account).eq('asset',uuid(key)))
 }
 export async function choices(module:string,user:string){
+ if(module==='businesses'){
+ const rows=await list('me/businesses',user,'id,name')
+ return rows.map(r=>({kind:'business',remote:id(r.id),name:String(r.name),info:{},parent:null,token:''}))
+ }
+ if(module.startsWith('ads_')){
+ const rows=await list('me/adaccounts',user,'account_id,name,currency,account_status,spend_cap,amount_spent')
+ return rows.filter(r=>r.account_status===1).map(r=>({kind:'ads',remote:id(r.account_id),name:String(r.name),info:{currency:r.currency,cap:r.spend_cap,spent:r.amount_spent},parent:null,token:user}))
+ }
  if(module.startsWith('instagram')){
  const linked=await list('me/accounts',user,'id,name,access_token,instagram_business_account{id,username,name,profile_picture_url}')
  return linked.filter(p=>p.instagram_business_account).map(p=>{
