@@ -1,3 +1,4 @@
+import {inbox} from '@/lib/meta/dm'
 import {save,change,upload,media} from '@/lib/meta/posts'
 import {requireRole,UnauthorizedError,ForbiddenError} from '@/lib/auth/account'
 import {check,Problem,audit,str,scoped,unwrap} from '@/lib/meta/core'
@@ -11,13 +12,13 @@ export async function POST(req:Request){
  check(form||req.headers.get('content-type')?.startsWith('application/json'))
  const b=form?{action:'upload'}:await req.json()
  const action=str(b.action,40)
- const {accountId:a,userId:u,role}=await requireRole(action==='overview'?'viewer':'admin')
+ const {accountId:a,userId:u,role}=await requireRole(action==='overview'?'viewer':['reply','takeover','history','assist'].includes(action)?'agent':'admin')
  const limit=checkRateLimit('meta:'+u,RATE_LIMITS.adminAction)
  if(!limit.success)return rateLimitResponse(limit)
  if(action!=='overview')await audit(a,u,action)
  let result
  switch(action){
- case 'overview':result={role,posts:unwrap(await scoped(a,'social_posts').order('updated_at',{ascending:false}).limit(500)),library:unwrap(await scoped(a,'media_assets').order('created_at',{ascending:false}).limit(500)),assets:unwrap(await scoped(a,'meta_assets')),permissions:unwrap(await scoped(a,'meta_asset_permissions','asset,module,expires_at')),connections:unwrap(await scoped(a,'meta_connections','module,expires_at').eq('actor',u))};break
+ case 'overview':result={role,threads:role==='viewer'?[]:unwrap(await scoped(a,'social_conversations').order('inbound',{ascending:false}).limit(200)),rules:role==='viewer'?[]:unwrap(await scoped(a,'social_rules')),posts:unwrap(await scoped(a,'social_posts').order('updated_at',{ascending:false}).limit(500)),library:unwrap(await scoped(a,'media_assets').order('created_at',{ascending:false}).limit(500)),assets:unwrap(await scoped(a,'meta_assets')),permissions:unwrap(await scoped(a,'meta_asset_permissions','asset,module,expires_at')),connections:unwrap(await scoped(a,'meta_connections','module,expires_at').eq('actor',u))};break
  case 'authorize':result=await start(a,u,str(b.module));break
  case 'discover':result=await discover(a,u,str(b.module));break
  case 'connect':check(Array.isArray(b.selection));result=await discover(a,u,str(b.module),b.selection);break
@@ -26,6 +27,7 @@ export async function POST(req:Request){
  case 'preview':result=await media(a,b.media);break
  case 'save':await save(a,b);break
  case 'cancel':case 'retry':await change(a,b.id,action==='retry');break
+ case 'rule':case 'removeRule':case 'reply':case 'takeover':case 'history':case 'assist':result=await inbox(a,b);break
  default:throw new Problem('Unknown action')
  }
  return Response.json(result??{ok:true})

@@ -118,4 +118,19 @@ end $$;
 revoke all on function public.claim_social() from public,anon,authenticated;
 grant execute on function public.claim_social() to service_role;
 insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types) values('meta-library','meta-library',false,4000000,array['image/jpeg','video/mp4']);
+create function public.meta_inbound(tenant uuid, channel uuid, sender_id text, sent_at timestamptz, message_id text, content text)
+returns uuid language plpgsql set search_path='' as $$
+declare conversation uuid;
+begin
+ if sent_at>now()+interval '1 minute' then return null; end if;
+ insert into public.social_conversations(account_id,asset,peer,inbound) values(tenant,channel,sender_id,least(now(),sent_at))
+ on conflict(account_id,asset,peer) do update set inbound=greatest(social_conversations.inbound,excluded.inbound)
+ returning id into conversation;
+ insert into public.social_messages(account_id,thread,mid,body,direction) values(tenant,conversation,message_id,content,'in')
+ on conflict(account_id,thread,mid) do nothing;
+ if found and exists(select from public.social_conversations where id=conversation and not human and inbound<=sent_at) then return conversation; end if;
+ return null;
+end $$;
+revoke all on function public.meta_inbound(uuid,uuid,text,timestamptz,text,text) from public,anon,authenticated;
+grant execute on function public.meta_inbound(uuid,uuid,text,timestamptz,text,text) to service_role;
 commit;

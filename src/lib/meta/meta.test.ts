@@ -50,4 +50,16 @@ it('waits for containers before publishing',async()=>{
  expect((await run()).status).toBe('published')
  expect(f).toHaveBeenCalledTimes(3)
 })
+import {signed,eligible,matches} from './dm'
+import {createHmac} from 'node:crypto'
+it('authenticates raw webhook bodies',()=>{
+ const sig='sha256='+createHmac('sha256',process.env.META_APP_SECRET!).update('body').digest('hex')
+ expect(signed('body',sig)).toBe(true);expect(signed('other',sig)).toBe(false)
+})
+it('blocks stale and future replies and distinguishes exact rules',()=>{
+ expect(eligible(new Date(Date.now()-86400000).toISOString())).toBe(false)
+ expect(eligible(new Date(Date.now()+10000).toISOString())).toBe(false)
+ expect(matches('Hi there',{keyword:'hi',exact:true})).toBe(false)
+ expect(matches('Hi there',{keyword:'hi',exact:false})).toBe(true)
+})
 

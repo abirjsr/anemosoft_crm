@@ -3,6 +3,8 @@ import {cookies} from 'next/headers'
 import {encrypt,decrypt} from '@/lib/whatsapp/encryption'
 import {check,env,version,graph,db,scoped,unwrap,list,id,str,uuid,audit} from './core'
 export const scopes:Record<string,string>={
+ messenger_dm:'pages_show_list,pages_manage_metadata,pages_messaging',
+ instagram_dm:'pages_show_list,pages_manage_metadata,pages_read_engagement,instagram_basic,instagram_manage_messages',
  instagram:'pages_show_list,pages_read_engagement,instagram_basic,instagram_content_publish',
  facebook:'pages_show_list,pages_read_engagement,pages_manage_posts',
 }
