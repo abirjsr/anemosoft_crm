@@ -100,4 +100,3 @@ The numbered migration above consolidates all phases. All phases use the deploym
 | 9 | Invitation safeguard, role tests, health checks, spending gate, SQL rehearsal, rollout and cron example | 1711 full | Review, staging and production checks remain external |
 
 Final verification on Windows with Node 26.14.0 included TypeScript, production build with dummy public Supabase configuration, 160 Vitest files, lint with 40 warnings and zero errors, plus PostgreSQL fixture checks for cross-tenant foreign keys, duplicate job keys, claim locking, duplicate messages, takeover and restricted browser roles. Local production smoke tests returned a login redirect for /marketing, 403 for unauthenticated cron and unsigned webhook, and 400 for missing origin. No authenticated browser walkthrough, live OAuth, live messaging, real media processing, live spending or production deployment was verified.
-
