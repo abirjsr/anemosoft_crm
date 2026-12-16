@@ -25,4 +25,14 @@ it('discovers managed pages',async()=>{
  vi.stubGlobal('fetch',async()=>Response.json({data:[{id:'123',name:'Page'}]}))
  expect(await choices('facebook','sample')).toMatchObject([{remote:'123',kind:'page'}])
 })
+import {facebook,schedule} from './posts'
+it('normalizes scheduled times and rejects ambiguous input',()=>{
+ expect(schedule('2027-01-01T06:00:00+06:00','Asia/Dhaka')).toBe('2027-01-01T00:00:00.000Z')
+ expect(()=>schedule('2027-01-01','UTC')).toThrow()
+})
+it('publishes photos and videos on distinct edges',async()=>{
+ vi.stubEnv('META_SOCIAL_VERSION','v25.0')
+ const f=vi.fn(async(url:string)=>Response.json({id:url}));vi.stubGlobal('fetch',f)
+ for(const video of [true,false])expect((await facebook('123','sample','text',null,{url:'https://example.org',video})).id).toContain(video?'/videos':'/photos')
+})
 
