@@ -1,6 +1,6 @@
 begin;
 set local lock_timeout='3s';
-create function public.meta_touch() returns trigger language plpgsql set search_path='' as $ begin new.updated_at=now(); return new; end $;
+create function public.meta_touch() returns trigger language plpgsql set search_path='' as $$ begin new.updated_at=now(); return new; end $$;
 create table public.meta_connections (
  id uuid primary key default gen_random_uuid(), account_id uuid not null references public.accounts(id) on delete cascade,
  created_at timestamptz not null default now(), updated_at timestamptz not null default now(), unique(account_id,id),
