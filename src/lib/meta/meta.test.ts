@@ -12,4 +12,17 @@ it('never replays ambiguous mutations',async()=>{
  await expect(graph('123/feed','dummy',{},true)).rejects.toMatchObject({retry:true})
  expect(f).toHaveBeenCalledTimes(1)
 })
+import {scope,validateState,choices} from './oauth'
+it('binds OAuth to the same browser and module',()=>{
+ const state='a'.repeat(64)
+ expect(validateState(state,state)).toHaveLength(64)
+ expect(()=>validateState(state,'b')).toThrow()
+ expect(()=>scope('other')).toThrow()
+ expect(scope('facebook')).not.toContain('ads_')
+})
+it('discovers managed pages',async()=>{
+ vi.stubEnv('META_SOCIAL_VERSION','v25.0')
+ vi.stubGlobal('fetch',async()=>Response.json({data:[{id:'123',name:'Page'}]}))
+ expect(await choices('facebook','sample')).toMatchObject([{remote:'123',kind:'page'}])
+})
 
