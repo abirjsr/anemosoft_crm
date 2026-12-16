@@ -1,0 +1,378 @@
+'use client';
+import './marketing.css';
+import { useState, useEffect, useCallback } from 'react';
+import Link from 'next/link';
+import {
+  CalendarDays,
+  Send,
+  Radio,
+  MessagesSquare,
+  ChartNoAxesCombined,
+  RefreshCw,
+  Images,
+  LayoutGrid,
+  Workflow,
+  Plug,
+} from 'lucide-react';
+import { toast } from 'sonner';
+import { Ads, type Report } from './ads';
+import { CalendarView, Composer } from './publishing';
+import { Inbox } from './inbox';
+import { type Data, type Post, type Asset, api, Panel, format } from './shared';
+const tabs = {
+  Overview: LayoutGrid,
+  Integrations: Plug,
+  'Social calendar': CalendarDays,
+  'Post composer': Send,
+  'Media library': Images,
+  'Social inbox': MessagesSquare,
+  'Automation rules': Workflow,
+  'Ads manager': Radio,
+  'Campaign analytics': ChartNoAxesCombined,
+};
+const modules = {
+  facebook: 'Facebook Pages',
+  instagram: 'Instagram accounts',
+  messenger_dm: 'Messenger replies',
+  instagram_dm: 'Instagram DMs',
+  businesses: 'Business managers',
+  ads_read: 'Ad reporting',
+  ads_manage: 'Ad management',
+};
+function Connections({ data, reload }: { data: Data; reload: () => void }) {
+  const [mod, set] = useState('facebook');
+  const [options, show] = useState<Asset[]>([]);
+  const [selected, pick] = useState<string[]>([]);
+  return (
+    <div className="grid gap-4 xl:grid-cols-2">
+      <Panel title="Connect Meta assets">
+        <select
+          value={mod}
+          onChange={(e) => {
+            set(e.target.value);
+            show([]);
+            pick([]);
+          }}
+        >
+          {Object.entries(modules).map(([k, v]) => (
+            <option key={k} value={k}>
+              {v}
+            </option>
+          ))}
+        </select>
+        <p>
+          Authorize each feature separately. After returning, list and select
+          the assets to use. Reconnect after expiry.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <button
+            className="primary"
+            onClick={() =>
+              api('authorize', { module: mod }).then((r) =>
+                location.assign(r.url)
+              )
+            }
+          >
+            Authorize
+          </button>
+          <button
+            onClick={() =>
+              api('discover', { module: mod }).then((r) => {
+                show(r);
+                pick([]);
+                if (!r.length) toast.info('No eligible assets');
+              })
+            }
+          >
+            List assets
+          </button>
+        </div>
+        {options.map((o) => (
+          <label key={o.remote}>
+            {mod !== 'businesses' && (
+              <input
+                type="checkbox"
+                checked={selected.includes(o.remote)}
+                onChange={(e) =>
+                  pick(
+                    e.target.checked
+                      ? [...selected, o.remote]
+                      : selected.filter((i) => i !== o.remote)
+                  )
+                }
+              />
+            )}{' '}
+            {o.name} · {o.remote}
+          </label>
+        ))}
+        {!!selected.length && (
+          <button
+            className="primary"
+            onClick={() =>
+              api('connect', { module: mod, selection: selected }).then(() => {
+                show([]);
+                pick([]);
+                reload();
+              })
+            }
+          >
+            Connect selected
+          </button>
+        )}
+        {data.connections.map((c) => (
+          <p key={c.module}>
+            {c.module} · expires {format(c.expires_at)}
+          </p>
+        ))}
+      </Panel>
+      <Panel title="Account health">
+        {!data.assets.length && <p>No accounts connected yet.</p>}
+        {data.assets.map((a) => {
+          const permissions = data.permissions.filter((p) => p.asset === a.id);
+          return (
+            <div key={a.id} className="space-y-2 border-b pb-3">
+              <strong>{a.name}</strong> · {a.kind} {a.remote}
+              {a.info?.page && (
+                <p>
+                  {a.info.name} · {a.info.page}
+                </p>
+              )}
+              {permissions.map((p) => (
+                <p key={p.module}>
+                  {p.module} ·{' '}
+                  {Date.parse(p.expires_at) > Date.now()
+                    ? 'Expires ' + format(p.expires_at)
+                    : 'Reauthorize'}
+                </p>
+              ))}
+              {permissions.length ? (
+                <button
+                  onClick={() =>
+                    confirm(
+                      'Remove all local permissions for ' + a.name + '?'
+                    ) && api('disconnect', { id: a.id }).then(reload)
+                  }
+                >
+                  Disconnect
+                </button>
+              ) : (
+                <p>Disconnected</p>
+              )}
+            </div>
+          );
+        })}
+      </Panel>
+    </div>
+  );
+}
+export default function Marketing() {
+  const [tab, go] = useState('Overview');
+  const [data, set] = useState<Data>();
+  const [failed, fail] = useState(false);
+  const [post, edit] = useState<Post>();
+  const [report, show] = useState<Report>();
+  const reload = useCallback(() => {
+    api('overview')
+      .then((d) => {
+        set(d);
+        fail(false);
+      })
+      .catch(() => fail(true));
+  }, []);
+  useEffect(() => {
+    const t = setTimeout(() => {
+      reload();
+      const state = new URLSearchParams(location.search).get('oauth');
+      if (state) {
+        go('Integrations');
+        if (state === 'connected')
+          toast.success('Authorized. Select your assets.');
+        else
+          toast.error('Authorization failed. Check app settings and grants.');
+        history.replaceState(null, '', '/marketing');
+      }
+    }, 0);
+    return () => clearTimeout(t);
+  }, [reload]);
+  if (process.env.NEXT_PUBLIC_META_ENABLED !== 'true')
+    return <p>Marketing is disabled.</p>;
+  if (!data || failed)
+    return (
+      <button onClick={reload}>
+        {failed ? 'Could not load marketing. Retry' : 'Loading marketing…'}
+      </button>
+    );
+  const admin = ['owner', 'admin'].includes(data.role);
+  const counts = ['queued', 'published', 'dead', 'review'].map(
+    (s) => data.posts.filter((p) => p.status === s).length
+  );
+  const start = (p?: Post) => {
+    edit(p);
+    go('Post composer');
+  };
+  return (
+    <div className="marketing mx-auto max-w-7xl space-y-5 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="text-primary text-xs font-semibold tracking-widest uppercase">
+            Anemosoft / Marketing
+          </p>
+          <h1 className="text-2xl font-semibold tracking-tight">{tab}</h1>
+        </div>
+        <div className="flex gap-2">
+          <button onClick={reload}>
+            <RefreshCw size={15} /> Refresh
+          </button>
+          {admin && (
+            <button className="primary" onClick={() => start()}>
+              + New post
+            </button>
+          )}
+        </div>
+      </div>
+      <nav className="flex gap-1 overflow-x-auto border-b pb-2">
+        {Object.entries(tabs)
+          .filter(
+            ([k]) =>
+              admin ||
+              ['Overview', 'Social calendar'].includes(k) ||
+              (k === 'Social inbox' && data.role === 'agent')
+          )
+          .map(([k, Icon]) => (
+            <button
+              key={k}
+              className={tab === k ? 'primary' : ''}
+              onClick={() => go(k)}
+            >
+              <Icon size={15} />
+              {k}
+            </button>
+          ))}
+      </nav>
+      {tab === 'Overview' && (
+        <>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            {['Connected assets', 'Queued', 'Published', 'Failed / review'].map(
+              (k, i) => (
+                <Panel key={k} title={k}>
+                  <span className="text-3xl font-semibold">
+                    {
+                      [
+                        new Set(
+                          data.permissions
+                            .filter(
+                              (p) => Date.parse(p.expires_at) > Date.now()
+                            )
+                            .map((p) => p.asset)
+                        ).size,
+                        counts[0],
+                        counts[1],
+                        counts[2] + counts[3],
+                      ][i]
+                    }
+                  </span>
+                </Panel>
+              )
+            )}
+          </div>
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Panel title="Publishing activity">
+              {!data.posts.length && (
+                <p>
+                  Create your first post after connecting a Page or Instagram
+                  profile.
+                </p>
+              )}
+              {data.posts.slice(0, 5).map((p) => (
+                <p key={p.id} className="truncate">
+                  {p.status} · {format(p.due)} · {p.body || 'Media'}
+                </p>
+              ))}
+              <button onClick={() => go('Social calendar')}>
+                Open calendar
+              </button>
+            </Panel>
+            <Panel title="Recent conversations">
+              {!data.threads.length && (
+                <p>No social conversations available.</p>
+              )}
+              {data.threads.slice(0, 5).map((t) => (
+                <p key={t.id}>
+                  {t.peer} · {format(t.inbound)}
+                </p>
+              ))}
+              <Link href="/inbox">WhatsApp inbox →</Link>
+            </Panel>
+            <Panel title="Integration health">
+              <p>
+                {
+                  data.permissions.filter(
+                    (p) => Date.parse(p.expires_at) < Date.now() + 604800000
+                  ).length
+                }{' '}
+                permissions expired or expiring within a week
+              </p>
+              {admin && (
+                <button onClick={() => go('Integrations')}>
+                  Manage connections
+                </button>
+              )}
+            </Panel>
+            <Panel title="Ad performance">
+              {report ? (
+                <p>
+                  {
+                    report.rows.filter((r) => r.effective_status === 'ACTIVE')
+                      .length
+                  }{' '}
+                  active campaigns ·{' '}
+                  {report.metrics.reduce(
+                    (v, m) => v + Number(m.clicks || 0),
+                    0
+                  )}{' '}
+                  clicks in last loaded report
+                </p>
+              ) : (
+                <p>Load a campaign report to see performance.</p>
+              )}
+              {admin && (
+                <button onClick={() => go('Campaign analytics')}>
+                  Campaign analytics
+                </button>
+              )}
+            </Panel>
+          </div>
+        </>
+      )}
+      {tab === 'Integrations' && <Connections data={data} reload={reload} />}
+      {tab === 'Social calendar' && (
+        <CalendarView data={data} admin={admin} edit={start} reload={reload} />
+      )}
+      {['Post composer', 'Media library'].includes(tab) && (
+        <Composer
+          key={post?.id || tab}
+          data={data}
+          post={post}
+          library={tab === 'Media library'}
+          reload={reload}
+          done={() => {
+            edit(undefined);
+            reload();
+            go('Social calendar');
+          }}
+        />
+      )}
+      {['Social inbox', 'Automation rules'].includes(tab) && (
+        <Inbox data={data} rules={tab === 'Automation rules'} reload={reload} />
+      )}
+      {['Ads manager', 'Campaign analytics'].includes(tab) && (
+        <Ads data={data} analytics={tab === 'Campaign analytics'} show={show} />
+      )}
+      <footer className="text-muted-foreground flex gap-5 text-xs">
+        <Link href="/dashboard">WhatsApp CRM</Link>
+        <Link href="/settings">Settings</Link>
+        <span>Publishing totals reflect the latest 500 records.</span>
+      </footer>
+    </div>
+  );
+}

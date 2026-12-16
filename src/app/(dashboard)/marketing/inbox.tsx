@@ -1,0 +1,141 @@
+import { useState } from 'react';
+import { api, Panel, format, type Data } from './shared';
+export function Inbox({
+  data,
+  rules,
+  reload,
+}: {
+  data: Data;
+  rules: boolean;
+  reload: () => void;
+}) {
+  const [id, set] = useState(''),
+    [body, write] = useState(''),
+    [messages, list] = useState<
+      { id: string; direction: string; body: string }[]
+    >([]);
+  const thread = data.threads.find((t) => t.id === id);
+  const name = (k: string) => data.assets.find((a) => a.id === k)?.name;
+  async function open(key: string) {
+    const rows = await api('history', { id: key });
+    set(key);
+    list(rows);
+    write('');
+  }
+  if (rules)
+    return (
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Panel title="Keyword response">
+          <form
+            className="grid w-full gap-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const b = Object.fromEntries(new FormData(e.currentTarget));
+              const [asset, module] = String(b.target).split(':');
+              api('rule', {
+                ...b,
+                asset,
+                module,
+                exact: b.exact === 'on',
+              }).then(reload);
+            }}
+          >
+            <select required name="target">
+              <option value="">Select a messaging account</option>
+              {data.permissions
+                .filter((p) => p.module.endsWith('_dm'))
+                .map((p) => (
+                  <option key={p.asset} value={p.asset + ':' + p.module}>
+                    {name(p.asset)}
+                  </option>
+                ))}
+            </select>
+            <input required name="keyword" placeholder="Keyword" />
+            <label>
+              <input type="checkbox" name="exact" /> Exact match only
+            </label>
+            <textarea required name="response" placeholder="Reply" />
+            <button className="primary">Add rule</button>
+          </form>
+          <p>
+            First matching rule wins. Human takeover pauses automated replies.
+          </p>
+        </Panel>
+        <Panel title="Active rules">
+          {data.rules.map((r) => (
+            <div key={r.id}>
+              {name(r.asset)} · {r.keyword} → {r.response}{' '}
+              <button
+                onClick={() => api('removeRule', { id: r.id }).then(reload)}
+              >
+                Remove
+              </button>
+            </div>
+          ))}
+        </Panel>
+      </div>
+    );
+  return (
+    <div className="grid gap-4 lg:grid-cols-[1fr_2fr]">
+      <Panel title="Conversations">
+        {!data.threads.length && <p>Waiting for an incoming message.</p>}
+        {data.threads.map((t) => (
+          <button
+            className={id === t.id ? 'primary' : ''}
+            key={t.id}
+            onClick={() => open(t.id)}
+          >
+            {name(t.asset)} · {t.peer}
+          </button>
+        ))}
+      </Panel>
+      <Panel title="Message history">
+        {thread ? (
+          <>
+            <p>Last inbound · {format(thread.inbound)}</p>
+            <button
+              onClick={() =>
+                api('takeover', { id, human: !thread.human }).then(reload)
+              }
+            >
+              {thread.human ? 'Resume automation' : 'Take over'}
+            </button>
+            {messages.map((m) => (
+              <p
+                className={
+                  m.direction === 'in'
+                    ? 'bg-muted rounded-lg p-3'
+                    : 'bg-primary/10 self-end rounded-lg p-3'
+                }
+                key={m.id}
+              >
+                {m.body}
+              </p>
+            ))}
+            <textarea
+              value={body}
+              onChange={(e) => write(e.target.value)}
+              placeholder="Write a reply…"
+            />
+            <div className="flex gap-2">
+              <button
+                onClick={() => api('assist', { id }).then((r) => write(r.text))}
+              >
+                Draft with AI
+              </button>
+              <button
+                className="primary"
+                disabled={!body}
+                onClick={() => api('reply', { id, body }).then(() => open(id))}
+              >
+                Reply
+              </button>
+            </div>
+          </>
+        ) : (
+          <p>Select a conversation to read recent messages.</p>
+        )}
+      </Panel>
+    </div>
+  );
+}

@@ -1,80 +1,277 @@
-import {randomBytes,createHash} from 'node:crypto'
-import {cookies} from 'next/headers'
-import {encrypt,decrypt} from '@/lib/whatsapp/encryption'
-import {check,env,version,graph,db,scoped,unwrap,list,id,str,uuid,audit} from './core'
-export const scopes:Record<string,string>={
- messenger_dm:'pages_show_list,pages_manage_metadata,pages_messaging',
- instagram_dm:'pages_show_list,pages_manage_metadata,pages_read_engagement,instagram_basic,instagram_manage_messages',
- instagram:'pages_show_list,pages_read_engagement,instagram_basic,instagram_content_publish',
- ads_read:'ads_read',
- ads_manage:'ads_management',
- businesses:'business_management',
- facebook:'pages_show_list,pages_read_engagement,pages_manage_posts',
+import { randomBytes, createHash } from 'node:crypto';
+import { cookies } from 'next/headers';
+import { encrypt, decrypt } from '@/lib/whatsapp/encryption';
+import {
+  check,
+  env,
+  version,
+  graph,
+  db,
+  scoped,
+  unwrap,
+  list,
+  id,
+  str,
+  uuid,
+  audit,
+} from './core';
+export const scopes: Record<string, string> = {
+  messenger_dm: 'pages_show_list,pages_manage_metadata,pages_messaging',
+  instagram_dm:
+    'pages_show_list,pages_manage_metadata,pages_read_engagement,instagram_basic,instagram_manage_messages',
+  instagram:
+    'pages_show_list,pages_read_engagement,instagram_basic,instagram_content_publish',
+  ads_read: 'ads_read',
+  ads_manage: 'ads_management',
+  businesses: 'business_management',
+  facebook: 'pages_show_list,pages_read_engagement,pages_manage_posts',
+};
+export function scope(m: string) {
+  check(Object.hasOwn(scopes, m));
+  return scopes[m];
 }
-export function scope(m:string){check(Object.hasOwn(scopes,m));return scopes[m]}
-export function origin(){return new URL(env('META_SOCIAL_ORIGIN')).origin}
-function redirect(){return origin()+'/api/meta/callback'}
-export function digest(s:string){return createHash('sha256').update(s).digest('hex')}
-export async function start(account:string,actor:string,module:string){
- const state=randomBytes(32).toString('hex')
- const q=new URLSearchParams({client_id:env('META_APP_ID'),redirect_uri:redirect(),state,scope:scope(module),response_type:'code',auth_type:'rerequest'})
- unwrap(await db().from('meta_states').insert({account_id:account,actor,module,nonce:digest(state)}))
- ;(await cookies()).set('meta_nonce',state,{httpOnly:true,secure:true,sameSite:'lax',maxAge:600,path:'/api/meta/callback'})
- return {url:'https://www.facebook.com/'+version()+'/dialog/oauth?'+q}
+export function origin() {
+  return new URL(env('META_SOCIAL_ORIGIN')).origin;
 }
-export function validateState(state:string|null,cookie?:string){check(state&&state===cookie&&/^[a-f0-9]{64}$/.test(state),'Invalid OAuth state');return digest(state)}
-export async function finish(account:string,actor:string,q:URLSearchParams){
- const jar=await cookies()
- const nonce=validateState(q.get('state'),jar.get('meta_nonce')?.value)
- const {module}=unwrap(await db().from('meta_states').delete().eq('account_id',account).eq('actor',actor).eq('nonce',nonce).gt('created_at',new Date(Date.now()-600000).toISOString()).select('module').single())
- jar.set('meta_nonce','',{maxAge:0,path:'/api/meta/callback'})
- const client={client_id:env('META_APP_ID'),client_secret:env('META_APP_SECRET').split(',')[0].trim()}
- const short=await graph('oauth/access_token','',{...client,redirect_uri:redirect(),code:str(q.get('code'),8192)},true)
- const long=await graph('oauth/access_token','',{...client,grant_type:'fb_exchange_token',fb_exchange_token:str(short.access_token,8192)},true)
- const token=str(long.access_token,8192)
- const grants=await list('me/permissions',token,'permission,status')
- check(scope(module).split(',').every(p=>grants.some(g=>g.permission===p&&g.status==='granted')),'Missing permissions')
- const expires_at=new Date(Date.now()+Number(long.expires_in)*1000).toISOString()
- unwrap(await db().from('meta_connections').upsert({account_id:account,actor,module,token:encrypt(token),expires_at},{onConflict:'account_id,module'}))
- await audit(account,actor,'authorized',module)
+function redirect() {
+  return origin() + '/api/meta/callback';
 }
-export async function discover(account:string,actor:string,module:string,selection?:string[]){
- scope(module)
- const c=unwrap(await scoped(account,'meta_connections').eq('actor',actor).eq('module',module).maybeSingle())
- check(c&&Date.parse(c.expires_at)>Date.now(),'Authorize this module first')
- const user=decrypt(c.token)
- const options=await choices(module,user)
- if(!selection)return options.map(({kind,remote,name,info})=>({kind,remote,name,info}))
- check(Array.isArray(selection)&&selection.length>0&&selection.length<=20)
- for(const key of selection){
- const a=options.find(x=>x.remote===id(key))
- check(a&&a.token,'Unavailable account')
- const {token,...fields}=a
- const row=unwrap(await db().from('meta_assets').upsert({...fields,account_id:account},{onConflict:'account_id,kind,remote'}).select('id').single())
- if(module.endsWith('dm'))await graph((a.parent||a.remote)+'/subscribed_apps',token,{subscribed_fields:'messages'},true)
- unwrap(await db().from('meta_asset_permissions').upsert({account_id:account,asset:row.id,module,token:encrypt(token),expires_at:c.expires_at},{onConflict:'account_id,asset,module'}))
- }
- return {connected:selection.length}
+export function digest(s: string) {
+  return createHash('sha256').update(s).digest('hex');
 }
-export async function disconnect(account:string,key:string){
- unwrap(await db().from('meta_asset_permissions').delete().eq('account_id',account).eq('asset',uuid(key)))
+export async function start(account: string, actor: string, module: string) {
+  const state = randomBytes(32).toString('hex');
+  const q = new URLSearchParams({
+    client_id: env('META_APP_ID'),
+    redirect_uri: redirect(),
+    state,
+    scope: scope(module),
+    response_type: 'code',
+    auth_type: 'rerequest',
+  });
+  unwrap(
+    await db()
+      .from('meta_states')
+      .insert({ account_id: account, actor, module, nonce: digest(state) })
+  );
+  (await cookies()).set('meta_nonce', state, {
+    httpOnly: true,
+    secure: true,
+    sameSite: 'lax',
+    maxAge: 600,
+    path: '/api/meta/callback',
+  });
+  return {
+    url: 'https://www.facebook.com/' + version() + '/dialog/oauth?' + q,
+  };
 }
-export async function choices(module:string,user:string){
- if(module==='businesses'){
- const rows=await list('me/businesses',user,'id,name')
- return rows.map(r=>({kind:'business',remote:id(r.id),name:String(r.name),info:{},parent:null,token:''}))
- }
- if(module.startsWith('ads_')){
- const rows=await list('me/adaccounts',user,'account_id,name,currency,account_status,spend_cap,amount_spent')
- return rows.filter(r=>r.account_status===1).map(r=>({kind:'ads',remote:id(r.account_id),name:String(r.name),info:{currency:r.currency,cap:r.spend_cap,spent:r.amount_spent},parent:null,token:user}))
- }
- if(module.startsWith('instagram')){
- const linked=await list('me/accounts',user,'id,name,access_token,instagram_business_account{id,username,name,profile_picture_url}')
- return linked.filter(p=>p.instagram_business_account).map(p=>{
- const ig=p.instagram_business_account
- return {kind:'instagram',remote:id(ig.id),parent:id(p.id),name:'@'+ig.username,info:{name:ig.name,photo:ig.profile_picture_url,page:p.name},token:module==='instagram'?user:p.access_token as string}
- })
- }
- const pages=await list('me/accounts',user,'id,name,access_token,tasks')
- return pages.map(p=>({kind:'page',remote:id(p.id),name:String(p.name),token:p.access_token as string,parent:null as string|null,info:{tasks:p.tasks}}))
+export function validateState(state: string | null, cookie?: string) {
+  check(
+    state && state === cookie && /^[a-f0-9]{64}$/.test(state),
+    'Invalid OAuth state'
+  );
+  return digest(state);
+}
+export async function finish(
+  account: string,
+  actor: string,
+  q: URLSearchParams
+) {
+  const jar = await cookies();
+  const nonce = validateState(q.get('state'), jar.get('meta_nonce')?.value);
+  const { module } = unwrap(
+    await db()
+      .from('meta_states')
+      .delete()
+      .eq('account_id', account)
+      .eq('actor', actor)
+      .eq('nonce', nonce)
+      .gt('created_at', new Date(Date.now() - 600000).toISOString())
+      .select('module')
+      .single()
+  );
+  jar.set('meta_nonce', '', { maxAge: 0, path: '/api/meta/callback' });
+  const client = {
+    client_id: env('META_APP_ID'),
+    client_secret: env('META_APP_SECRET').split(',')[0].trim(),
+  };
+  const short = await graph(
+    'oauth/access_token',
+    '',
+    { ...client, redirect_uri: redirect(), code: str(q.get('code'), 8192) },
+    true
+  );
+  const long = await graph(
+    'oauth/access_token',
+    '',
+    {
+      ...client,
+      grant_type: 'fb_exchange_token',
+      fb_exchange_token: str(short.access_token, 8192),
+    },
+    true
+  );
+  const token = str(long.access_token, 8192);
+  const grants = await list('me/permissions', token, 'permission,status');
+  check(
+    scope(module)
+      .split(',')
+      .every((p) =>
+        grants.some((g) => g.permission === p && g.status === 'granted')
+      ),
+    'Missing permissions'
+  );
+  const expires_at = new Date(
+    Date.now() + Number(long.expires_in) * 1000
+  ).toISOString();
+  unwrap(
+    await db()
+      .from('meta_connections')
+      .upsert(
+        {
+          account_id: account,
+          actor,
+          module,
+          token: encrypt(token),
+          expires_at,
+        },
+        { onConflict: 'account_id,module' }
+      )
+  );
+  await audit(account, actor, 'authorized', module);
+}
+export async function discover(
+  account: string,
+  actor: string,
+  module: string,
+  selection?: string[]
+) {
+  scope(module);
+  const c = unwrap(
+    await scoped(account, 'meta_connections')
+      .eq('actor', actor)
+      .eq('module', module)
+      .maybeSingle()
+  );
+  check(
+    c && Date.parse(c.expires_at) > Date.now(),
+    'Authorize this module first'
+  );
+  const user = decrypt(c.token);
+  const options = await choices(module, user);
+  if (!selection)
+    return options.map(({ kind, remote, name, info }) => ({
+      kind,
+      remote,
+      name,
+      info,
+    }));
+  check(
+    Array.isArray(selection) && selection.length > 0 && selection.length <= 20
+  );
+  for (const key of selection) {
+    const a = options.find((x) => x.remote === id(key));
+    check(a && a.token, 'Unavailable account');
+    const { token, ...fields } = a;
+    const row = unwrap(
+      await db()
+        .from('meta_assets')
+        .upsert(
+          { ...fields, account_id: account },
+          { onConflict: 'account_id,kind,remote' }
+        )
+        .select('id')
+        .single()
+    );
+    if (module.endsWith('dm'))
+      await graph(
+        (a.parent || a.remote) + '/subscribed_apps',
+        token,
+        { subscribed_fields: 'messages' },
+        true
+      );
+    unwrap(
+      await db()
+        .from('meta_asset_permissions')
+        .upsert(
+          {
+            account_id: account,
+            asset: row.id,
+            module,
+            token: encrypt(token),
+            expires_at: c.expires_at,
+          },
+          { onConflict: 'account_id,asset,module' }
+        )
+    );
+  }
+  return { connected: selection.length };
+}
+export async function disconnect(account: string, key: string) {
+  unwrap(
+    await db()
+      .from('meta_asset_permissions')
+      .delete()
+      .eq('account_id', account)
+      .eq('asset', uuid(key))
+  );
+}
+export async function choices(module: string, user: string) {
+  if (module === 'businesses') {
+    const rows = await list('me/businesses', user, 'id,name');
+    return rows.map((r) => ({
+      kind: 'business',
+      remote: id(r.id),
+      name: String(r.name),
+      info: {},
+      parent: null,
+      token: '',
+    }));
+  }
+  if (module.startsWith('ads_')) {
+    const rows = await list(
+      'me/adaccounts',
+      user,
+      'account_id,name,currency,account_status,spend_cap,amount_spent'
+    );
+    return rows
+      .filter((r) => r.account_status === 1)
+      .map((r) => ({
+        kind: 'ads',
+        remote: id(r.account_id),
+        name: String(r.name),
+        info: { currency: r.currency, cap: r.spend_cap, spent: r.amount_spent },
+        parent: null,
+        token: user,
+      }));
+  }
+  if (module.startsWith('instagram')) {
+    const linked = await list(
+      'me/accounts',
+      user,
+      'id,name,access_token,instagram_business_account{id,username,name,profile_picture_url}'
+    );
+    return linked
+      .filter((p) => p.instagram_business_account)
+      .map((p) => {
+        const ig = p.instagram_business_account;
+        return {
+          kind: 'instagram',
+          remote: id(ig.id),
+          parent: id(p.id),
+          name: '@' + ig.username,
+          info: { name: ig.name, photo: ig.profile_picture_url, page: p.name },
+          token: module === 'instagram' ? user : (p.access_token as string),
+        };
+      });
+  }
+  const pages = await list('me/accounts', user, 'id,name,access_token,tasks');
+  return pages.map((p) => ({
+    kind: 'page',
+    remote: id(p.id),
+    name: String(p.name),
+    token: p.access_token as string,
+    parent: null as string | null,
+    info: { tasks: p.tasks },
+  }));
 }

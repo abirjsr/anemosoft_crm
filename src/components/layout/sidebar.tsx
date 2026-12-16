@@ -90,6 +90,7 @@ interface NavItem {
 }
 
 const navItems: NavItem[] = [
+  ...(process.env.NEXT_PUBLIC_META_ENABLED === 'true' ? [{href: '/marketing', labelKey: 'marketing', icon: Radio}] : []),
   { href: "/dashboard", labelKey: "dashboard", icon: LayoutDashboard },
   { href: "/inbox", labelKey: "inbox", icon: MessageSquare },
   { href: "/notifications", labelKey: "notifications", icon: Bell },
