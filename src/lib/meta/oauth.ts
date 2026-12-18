@@ -1,5 +1,6 @@
 import { randomBytes, createHash } from 'node:crypto';
 import { cookies } from 'next/headers';
+import { marketingRelease } from './release';
 import { encrypt, decrypt } from '@/lib/whatsapp/encryption';
 import {
   check,
@@ -40,7 +41,11 @@ export function origin(request: Request) {
     if (hosts.some((host) => host && target === 'https://' + host))
       return target;
   }
-  const configured = new URL(env('META_SOCIAL_ORIGIN')).origin;
+  const base =
+    process.env.META_SOCIAL_ORIGIN?.trim() ??
+    marketingRelease(process.env).defaultOrigin;
+  check(base, 'Missing META_SOCIAL_ORIGIN');
+  const configured = new URL(base).origin;
   check(target === configured, 'Open Marketing on the configured CRM domain.');
   return configured;
 }

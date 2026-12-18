@@ -30,6 +30,7 @@ type GraphResponse = {
   success: boolean;
 };
 import { supabaseAdmin } from '@/lib/ai/admin-client';
+import { marketingRelease } from './release';
 import { decrypt } from '@/lib/whatsapp/encryption';
 export const db = supabaseAdmin;
 export class Problem extends Error {}
@@ -45,7 +46,10 @@ export function env(name: string) {
   return v;
 }
 export function version() {
-  const v = env('META_SOCIAL_VERSION');
+  const v =
+    process.env.META_SOCIAL_VERSION?.trim() ??
+    marketingRelease(process.env).defaultVersion;
+  check(v, 'Missing META_SOCIAL_VERSION');
   check(/^v\d+\.0$/.test(v));
   return v;
 }

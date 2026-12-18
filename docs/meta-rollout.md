@@ -42,9 +42,9 @@ Keep the domain and all existing variables. Verify the current META_APP_ID, META
 
 | New or reused setting | Value |
 | --- | --- |
-| NEXT_PUBLIC_META_ENABLED | Leave unset initially. Set true for the preview build with staging Supabase. Rebuild to change. |
-| META_SOCIAL_ORIGIN | Exact HTTPS origin of the target environment, e.g. https://anemosoftcrm.vercel.app |
-| META_SOCIAL_VERSION | A Graph version supported by the app and Marketing API, formatted vNN.0. Validate in the App Dashboard before enabling. Separate from the WhatsApp pin. |
+| NEXT_PUBLIC_META_ENABLED | Set false and rebuild to disable. If unset, only the Vercel production build with VERCEL_PROJECT_PRODUCTION_URL equal to anemosoftcrm.vercel.app enables Marketing by default. Set true explicitly for staging Preview. |
+| META_SOCIAL_ORIGIN | Exact HTTPS origin. The designated production deployment defaults to https://anemosoftcrm.vercel.app. Preview also accepts its exact Vercel branch and deployment hosts. |
+| META_SOCIAL_VERSION | The designated production deployment defaults to v25.0. Verify app support and set an explicit version when needed. Independent of WhatsApp. |
 | META_SOCIAL_VERIFY_TOKEN | Fresh random secret for the new webhook verification only |
 | CRON_SECRET | Reuse existing value if configured, otherwise set a high-entropy server-only secret. |
 | META_ALLOW_SPEND | Leave unset. Only set true after separate spending review. Activation and existing budget edits still require confirmation. Creating a paused ad set with a budget requires confirmation. |

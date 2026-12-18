@@ -1,5 +1,6 @@
 import type { NextConfig } from "next";
 import createNextIntlPlugin from "next-intl/plugin";
+import { marketingRelease } from "./src/lib/meta/release";
 
 const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
 
@@ -68,6 +69,9 @@ const APP_LOCALE = ["en", "pt", "es", "ko"].includes(process.env.NEXT_PUBLIC_APP
   : "en";
 
 const nextConfig: NextConfig = {
+  env: {
+    NEXT_PUBLIC_META_ENABLED: String(marketingRelease(process.env).enabled),
+  },
   turbopack: {
     resolveAlias: {
       "@app-messages": `./messages/${APP_LOCALE}.json`,
