@@ -173,16 +173,16 @@ function Connections({ data, reload }: { data: Data; reload: () => void }) {
 export default function Marketing() {
   const [tab, go] = useState('Overview');
   const [data, set] = useState<Data>();
-  const [failed, fail] = useState(false);
+  const [failure, fail] = useState('');
   const [post, edit] = useState<Post>();
   const [report, show] = useState<Report>();
   const reload = useCallback(() => {
     api('overview')
       .then((d) => {
         set(d);
-        fail(false);
+        fail('');
       })
-      .catch(() => fail(true));
+      .catch((e) => fail(e instanceof Error ? e.message : 'Please try again.'));
   }, []);
   useEffect(() => {
     if (process.env.NEXT_PUBLIC_META_ENABLED !== 'true') return;
@@ -202,12 +202,23 @@ export default function Marketing() {
   }, [reload]);
   if (process.env.NEXT_PUBLIC_META_ENABLED !== 'true')
     return <p>Marketing is disabled.</p>;
-  if (!data || failed)
+  if (failure)
     return (
-      <button onClick={reload}>
-        {failed ? 'Could not load marketing. Retry' : 'Loading marketing…'}
-      </button>
+      <div role="alert" className="bg-card space-y-3 rounded-xl border p-5">
+        <h1 className="font-semibold">Could not load marketing</h1>
+        <p className="text-muted-foreground text-sm">{failure}</p>
+        <button
+          className="bg-primary text-primary-foreground rounded-md px-4 py-2"
+          onClick={() => {
+            fail('');
+            reload();
+          }}
+        >
+          Retry
+        </button>
+      </div>
     );
+  if (!data) return <p role="status">Loading marketing…</p>;
   const admin = ['owner', 'admin'].includes(data.role);
   const counts = ['queued', 'published', 'dead', 'review'].map(
     (s) => data.posts.filter((p) => p.status === s).length

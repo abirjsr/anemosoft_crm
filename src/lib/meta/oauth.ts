@@ -31,20 +31,32 @@ export function scope(m: string) {
   check(Object.hasOwn(scopes, m));
   return scopes[m];
 }
-export function origin() {
-  return new URL(env('META_SOCIAL_ORIGIN')).origin;
-}
-function redirect() {
-  return origin() + '/api/meta/callback';
+// Keep the state cookie, OAuth redirect and UI on the same trusted host.
+// A Git branch alias can differ from the configured deployment origin.
+export function origin(request: Request) {
+  const target = new URL(request.url).origin;
+  if (process.env.VERCEL_ENV === 'preview') {
+    const hosts = [process.env.VERCEL_BRANCH_URL, process.env.VERCEL_URL];
+    if (hosts.some((host) => host && target === 'https://' + host))
+      return target;
+  }
+  const configured = new URL(env('META_SOCIAL_ORIGIN')).origin;
+  check(target === configured, 'Open Marketing on the configured CRM domain.');
+  return configured;
 }
 export function digest(s: string) {
   return createHash('sha256').update(s).digest('hex');
 }
-export async function start(account: string, actor: string, module: string) {
+export async function start(
+  account: string,
+  actor: string,
+  module: string,
+  base: string
+) {
   const state = randomBytes(32).toString('hex');
   const q = new URLSearchParams({
     client_id: env('META_APP_ID'),
-    redirect_uri: redirect(),
+    redirect_uri: base + '/api/meta/callback',
     state,
     scope: scope(module),
     response_type: 'code',
@@ -76,7 +88,8 @@ export function validateState(state: string | null, cookie?: string) {
 export async function finish(
   account: string,
   actor: string,
-  q: URLSearchParams
+  q: URLSearchParams,
+  base: string
 ) {
   const jar = await cookies();
   const nonce = validateState(q.get('state'), jar.get('meta_nonce')?.value);
@@ -99,7 +112,11 @@ export async function finish(
   const short = await graph(
     'oauth/access_token',
     '',
-    { ...client, redirect_uri: redirect(), code: str(q.get('code'), 8192) },
+    {
+      ...client,
+      redirect_uri: base + '/api/meta/callback',
+      code: str(q.get('code'), 8192),
+    },
     true
   );
   const long = await graph(

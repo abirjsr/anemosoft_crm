@@ -17,10 +17,8 @@ export async function POST(req: Request) {
   if (process.env.NEXT_PUBLIC_META_ENABLED !== 'true')
     return new Response(null, { status: 404 });
   try {
-    check(
-      req.headers.get('origin') === origin(),
-      'Origin or content type rejected'
-    );
+    const base = origin(req);
+    check(req.headers.get('origin') === base, 'Request origin rejected');
     const form = req.headers
       .get('content-type')
       ?.startsWith('multipart/form-data');
@@ -82,7 +80,7 @@ export async function POST(req: Request) {
         };
         break;
       case 'authorize':
-        result = await start(a, u, str(b.module));
+        result = await start(a, u, str(b.module), base);
         break;
       case 'discover':
         result = await discover(a, u, str(b.module));

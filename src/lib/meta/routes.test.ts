@@ -44,3 +44,57 @@ it('fails closed for missing worker credentials and unsigned webhooks', async ()
   expect((await cron(new Request(site))).status).toBe(403);
   expect((await webhook(request('test'))).status).toBe(403);
 });
+
+const branch = 'crm-git-feature-team.vercel.app';
+const deploy = 'crm-revision-team.vercel.app';
+function previewRequest(host: string, source = 'https://' + host) {
+  return new Request('https://' + host + '/api/meta', {
+    method: 'POST',
+    headers: { origin: source, 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'overview' }),
+  });
+}
+function previewEnv() {
+  vi.stubEnv('NEXT_PUBLIC_META_ENABLED', 'true');
+  vi.stubEnv('META_SOCIAL_ORIGIN', site);
+  vi.stubEnv('VERCEL_ENV', 'preview');
+  vi.stubEnv('VERCEL_BRANCH_URL', branch);
+  vi.stubEnv('VERCEL_URL', deploy);
+}
+it('allows authenticated processing at the exact branch and deployment URLs', async () => {
+  previewEnv();
+  vi.mocked(requireRole).mockRejectedValue(new ForbiddenError('test'));
+  for (const host of [branch, deploy]) {
+    expect((await POST(previewRequest(host))).status).toBe(403);
+    expect(requireRole).toHaveBeenCalledWith('viewer');
+  }
+});
+it('rejects cross-alias requests, lookalikes and preview aliases in production', async () => {
+  previewEnv();
+  for (const req of [
+    previewRequest(branch, 'https://' + deploy),
+    previewRequest(branch + '.example.org'),
+    previewRequest('other.vercel.app'),
+    previewRequest(branch, 'null'),
+  ]) {
+    expect((await POST(req)).status).toBe(400);
+  }
+  vi.stubEnv('VERCEL_ENV', 'production');
+  expect((await POST(previewRequest(branch))).status).toBe(400);
+  expect(requireRole).not.toHaveBeenCalled();
+});
+it('returns the OAuth result to the branch and rejects untrusted callback hosts', async () => {
+  previewEnv();
+  vi.mocked(requireRole).mockRejectedValue(new ForbiddenError('test'));
+  const { GET } = await import('@/app/api/meta/callback/route');
+  const response = await GET(
+    new Request('https://' + branch + '/api/meta/callback')
+  );
+  expect(response.headers.get('location')).toBe(
+    'https://' + branch + '/marketing?oauth=failed'
+  );
+  expect(
+    (await GET(new Request('https://other.vercel.app/api/meta/callback')))
+      .status
+  ).toBe(400);
+});
