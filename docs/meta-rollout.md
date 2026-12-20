@@ -45,6 +45,7 @@ Keep the domain and all existing variables. Verify the current META_APP_ID, META
 | NEXT_PUBLIC_META_ENABLED | Set false and rebuild to disable. If unset, only the Vercel production build with VERCEL_PROJECT_PRODUCTION_URL equal to anemosoftcrm.vercel.app enables Marketing by default. Set true explicitly for staging Preview. |
 | META_SOCIAL_ORIGIN | Exact HTTPS origin. The designated production deployment defaults to https://anemosoftcrm.vercel.app. Preview also accepts its exact Vercel branch and deployment hosts. |
 | META_SOCIAL_VERSION | The designated production deployment defaults to v25.0. Verify app support and set an explicit version when needed. Independent of WhatsApp. |
+| META_APP_ID | The social login dialog and token exchange use the server setting first. Only Anemosoft production falls back to public App ID 29516408797990028 from src/lib/meta/anemosoft.public.json. The matching META_APP_SECRET must be configured separately on the server. |
 | META_FACEBOOK_CONFIG_ID | Optional server override for Facebook Page publishing. Anemosoft production uses public configuration ID 2141600226471267 by default. Use a matching user-token configuration in staging. Never use the WhatsApp signup ID. |
 | META_SOCIAL_VERIFY_TOKEN | Fresh random secret for the new webhook verification only |
 | CRON_SECRET | Reuse existing value if configured, otherwise set a high-entropy server-only secret. |

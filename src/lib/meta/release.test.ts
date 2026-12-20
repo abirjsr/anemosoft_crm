@@ -17,6 +17,26 @@ function dialog(module: string) {
   );
 }
 
+it('uses the existing public App ID only on the Anemosoft production site', () => {
+  for (const [key, value] of Object.entries(production)) vi.stubEnv(key, value);
+  vi.stubEnv('META_APP_ID', undefined);
+  vi.stubEnv('META_FACEBOOK_CONFIG_ID', undefined);
+  vi.stubEnv('META_APP_SECRET', 'server-only');
+  const url = dialog('facebook');
+  expect(url.searchParams.get('client_id')).toBe('29516408797990028');
+  expect(url.searchParams.get('config_id')).toBe('2141600226471267');
+  expect(url.href).not.toContain('server-only');
+  vi.stubEnv('META_APP_ID', ' 1234 ');
+  expect(dialog('facebook').searchParams.get('client_id')).toBe('1234');
+  vi.stubEnv('META_APP_ID', 'incorrect');
+  expect(() => dialog('facebook')).toThrow();
+  vi.stubEnv('META_APP_ID', undefined);
+  vi.stubEnv('VERCEL_PROJECT_PRODUCTION_URL', 'other.vercel.app');
+  expect(() => dialog('facebook')).toThrow('Missing META_APP_ID');
+  vi.stubEnv('VERCEL_ENV', 'preview');
+  expect(() => dialog('facebook')).toThrow('Missing META_APP_ID');
+});
+
 it('uses the Page configuration exclusively for Facebook publishing', () => {
   for (const [key, value] of Object.entries(production)) vi.stubEnv(key, value);
   vi.stubEnv('META_APP_ID', '123');

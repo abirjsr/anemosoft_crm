@@ -52,10 +52,17 @@ export function origin(request: Request) {
 export function digest(s: string) {
   return createHash('sha256').update(s).digest('hex');
 }
+// Use the same client ID for the dialog and the server-side code exchange.
+function clientId() {
+  const value =
+    process.env.META_APP_ID?.trim() || marketingRelease(process.env).appId;
+  check(value, 'Missing META_APP_ID');
+  return id(value);
+}
 export function authorizationUrl(module: string, base: string, state: string) {
   const requested = scope(module);
   const q = new URLSearchParams({
-    client_id: env('META_APP_ID'),
+    client_id: clientId(),
     redirect_uri: base + '/api/meta/callback',
     state,
     response_type: 'code',
@@ -123,7 +130,7 @@ export async function finish(
   );
   jar.set('meta_nonce', '', { maxAge: 0, path: '/api/meta/callback' });
   const client = {
-    client_id: env('META_APP_ID'),
+    client_id: clientId(),
     client_secret: env('META_APP_SECRET').split(',')[0].trim(),
   };
   const short = await graph(
