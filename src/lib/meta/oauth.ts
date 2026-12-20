@@ -52,6 +52,27 @@ export function origin(request: Request) {
 export function digest(s: string) {
   return createHash('sha256').update(s).digest('hex');
 }
+export function authorizationUrl(module: string, base: string, state: string) {
+  const requested = scope(module);
+  const q = new URLSearchParams({
+    client_id: env('META_APP_ID'),
+    redirect_uri: base + '/api/meta/callback',
+    state,
+    response_type: 'code',
+  });
+  const config =
+    module === 'facebook'
+      ? (process.env.META_FACEBOOK_CONFIG_ID?.trim() ??
+        marketingRelease(process.env).facebookConfigId)
+      : undefined;
+  if (config) {
+    q.set('config_id', id(config));
+  } else {
+    q.set('scope', requested);
+    q.set('auth_type', 'rerequest');
+  }
+  return 'https://www.facebook.com/' + version() + '/dialog/oauth?' + q;
+}
 export async function start(
   account: string,
   actor: string,
@@ -59,14 +80,7 @@ export async function start(
   base: string
 ) {
   const state = randomBytes(32).toString('hex');
-  const q = new URLSearchParams({
-    client_id: env('META_APP_ID'),
-    redirect_uri: base + '/api/meta/callback',
-    state,
-    scope: scope(module),
-    response_type: 'code',
-    auth_type: 'rerequest',
-  });
+  const url = authorizationUrl(module, base, state);
   unwrap(
     await db()
       .from('meta_states')
@@ -79,9 +93,7 @@ export async function start(
     maxAge: 600,
     path: '/api/meta/callback',
   });
-  return {
-    url: 'https://www.facebook.com/' + version() + '/dialog/oauth?' + q,
-  };
+  return { url };
 }
 export function validateState(state: string | null, cookie?: string) {
   check(

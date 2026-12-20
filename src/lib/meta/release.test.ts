@@ -1,6 +1,6 @@
 import { expect, it, vi, afterEach } from 'vitest';
 import { marketingRelease } from './release';
-import { origin } from './oauth';
+import { authorizationUrl, origin, scope } from './oauth';
 import { version } from './core';
 
 const production = {
@@ -9,6 +9,51 @@ const production = {
 };
 afterEach(() => {
   vi.unstubAllEnvs();
+});
+
+function dialog(module: string) {
+  return new URL(
+    authorizationUrl(module, 'https://anemosoftcrm.vercel.app', 'nonce')
+  );
+}
+
+it('uses the Page configuration exclusively for Facebook publishing', () => {
+  for (const [key, value] of Object.entries(production)) vi.stubEnv(key, value);
+  vi.stubEnv('META_APP_ID', '123');
+  vi.stubEnv('META_FACEBOOK_CONFIG_ID', undefined);
+  const url = dialog('facebook');
+  expect(url.origin).toBe('https://www.facebook.com');
+  expect(Object.fromEntries(url.searchParams)).toEqual({
+    config_id: '2141600226471267',
+    client_id: '123',
+    state: 'nonce',
+    redirect_uri: 'https://anemosoftcrm.vercel.app/api/meta/callback',
+    response_type: 'code',
+  });
+  for (const feature of [
+    'messenger_dm',
+    'instagram',
+    'instagram_dm',
+    'ads_read',
+    'ads_manage',
+    'businesses',
+  ]) {
+    const params = dialog(feature).searchParams;
+    expect(params.has('config_id')).toBe(false);
+    expect(params.get('scope')).toBe(scope(feature));
+  }
+});
+
+it('keeps preview isolated and validates the server override', () => {
+  vi.stubEnv('VERCEL_ENV', 'preview');
+  vi.stubEnv('META_APP_ID', '123');
+  vi.stubEnv('META_SOCIAL_VERSION', 'v25.0');
+  vi.stubEnv('META_FACEBOOK_CONFIG_ID', undefined);
+  expect(dialog('facebook').searchParams.get('scope')).toBe(scope('facebook'));
+  vi.stubEnv('META_FACEBOOK_CONFIG_ID', ' 456 ');
+  expect(dialog('facebook').searchParams.get('config_id')).toBe('456');
+  vi.stubEnv('META_FACEBOOK_CONFIG_ID', 'bad');
+  expect(() => dialog('facebook')).toThrow();
 });
 
 it('limits automatic rollout to the designated production domain', () => {

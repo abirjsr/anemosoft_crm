@@ -45,6 +45,7 @@ Keep the domain and all existing variables. Verify the current META_APP_ID, META
 | NEXT_PUBLIC_META_ENABLED | Set false and rebuild to disable. If unset, only the Vercel production build with VERCEL_PROJECT_PRODUCTION_URL equal to anemosoftcrm.vercel.app enables Marketing by default. Set true explicitly for staging Preview. |
 | META_SOCIAL_ORIGIN | Exact HTTPS origin. The designated production deployment defaults to https://anemosoftcrm.vercel.app. Preview also accepts its exact Vercel branch and deployment hosts. |
 | META_SOCIAL_VERSION | The designated production deployment defaults to v25.0. Verify app support and set an explicit version when needed. Independent of WhatsApp. |
+| META_FACEBOOK_CONFIG_ID | Optional server override for Facebook Page publishing. Anemosoft production uses public configuration ID 2141600226471267 by default. Use a matching user-token configuration in staging. Never use the WhatsApp signup ID. |
 | META_SOCIAL_VERIFY_TOKEN | Fresh random secret for the new webhook verification only |
 | CRON_SECRET | Reuse existing value if configured, otherwise set a high-entropy server-only secret. |
 | META_ALLOW_SPEND | Leave unset. Only set true after separate spending review. Activation and existing budget edits still require confirmation. Creating a paused ad set with a budget requires confirmation. |
@@ -64,7 +65,7 @@ Register the exact Facebook Login redirect https://anemosoftcrm.vercel.app/api/m
 | Instagram inbox | pages_show_list, pages_manage_metadata, pages_read_engagement, instagram_basic, instagram_manage_messages |
 | Businesses, reports, changes | business_management, ads_read, ads_management respectively, separate authorization steps |
 
-Verify endpoint availability and Facebook Login versus Login for Business configuration for your app type. The code uses the scope-based Facebook dialog. A configuration-ID-only setup needs adaptation. Official examples used for review include [Facebook Pages](https://www.postman.com/meta/facebook/documentation/r56bjfd/facebook-api), [Instagram](https://www.postman.com/meta/instagram/documentation/6yqw8pt/instagram-api), [Messenger](https://www.postman.com/meta/messenger-platform-api/documentation/iyp204x/messenger-platform-api) and [Marketing API](https://www.postman.com/meta/facebook-marketing-api/overview).
+Facebook Page publishing uses config_id when configured and checks all three grants on return. Other modules continue using explicit scopes. Verify endpoint availability for your app type. Official examples include [Facebook Pages](https://www.postman.com/meta/facebook/documentation/r56bjfd/facebook-api), [Instagram](https://www.postman.com/meta/instagram/documentation/6yqw8pt/instagram-api), [Messenger](https://www.postman.com/meta/messenger-platform-api/documentation/iyp204x/messenger-platform-api) and [Marketing API](https://www.postman.com/meta/facebook-marketing-api/overview).
 
 ## 5. App Review and staging demonstration
 - Confirm business verification, app domains, valid privacy policy, terms, data deletion instructions or callback, retention procedure, reviewer access and test assets. Request Advanced Access separately where required. Existing WhatsApp status does not grant social or Marketing access.

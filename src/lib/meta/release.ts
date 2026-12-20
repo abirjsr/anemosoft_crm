@@ -9,5 +9,7 @@ export function marketingRelease(settings: Record<string, string | undefined>) {
     enabled: flag === undefined ? production : flag === 'true',
     defaultOrigin: production ? 'https://anemosoftcrm.vercel.app' : undefined,
     defaultVersion: production ? 'v25.0' : undefined,
+    // Public Facebook Login for Business identifier for Page publishing.
+    facebookConfigId: production ? '2141600226471267' : undefined,
   };
 }
