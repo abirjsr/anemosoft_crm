@@ -1,4 +1,4 @@
-import { signed, inbound } from '@/lib/meta/dm';
+import { receive } from './receive';
 import { verifyTokenMatches } from '@/lib/whatsapp/webhook-signature';
 export async function GET(req: Request) {
   const q = new URL(req.url).searchParams;
@@ -13,15 +13,5 @@ export async function GET(req: Request) {
   return new Response(null, { status: 403 });
 }
 export async function POST(req: Request) {
-  if (process.env.NEXT_PUBLIC_META_ENABLED !== 'true')
-    return new Response(null, { status: 404 });
-  const raw = await req.text();
-  if (!signed(raw, req.headers.get('x-hub-signature-256') || ''))
-    return new Response(null, { status: 403 });
-  try {
-    await inbound(JSON.parse(raw));
-    return new Response('OK');
-  } catch {
-    return new Response(null, { status: 503 });
-  }
+  return receive(req);
 }

@@ -105,3 +105,8 @@ Final verification on Windows with Node 26.14.0 included TypeScript, production 
 
 ### Supabase scheduler for anemosoftcrm.vercel.app
 For production with 060 installed, deploy the POST worker before applying 061_social_scheduler.sql once. Use this instead of an external cron. Only the database scheduler issues 90-second single-use tickets. Due jobs and expired leases cause a worker request. Drafts stay in the database. To check connectivity without publishing run `select public.dispatch_social(true);` as postgres and check the returned request ID in net._http_response for HTTP 200 and a true probe. Check cron.job_run_details for actual runs. Pause via `select cron.alter_job(jobid,active := false) from cron.job where jobname='anemosoft-social-minute';`. Already dispatched work may still complete.
+
+### Instagram DM setup
+Use the Instagram webhook object and subscribe to messages at https://anemosoftcrm.vercel.app/api/meta/webhook/instagram. Preserve the WhatsApp and Page callbacks. Use the separately delivered Instagram verification token for Anemosoft. To rotate, set META_INSTAGRAM_VERIFY_TOKEN on the server, redeploy and verify again. Other installations require their own variable. All inbound POST requests still require the Meta App signature.
+
+In Integrations authorize Instagram DMs separately and connect the linked account. Keep Automation rules empty for inbound testing. Send a DM from a second eligible account and refresh Social inbox. Never paste credentials into chat or commit the token file.
