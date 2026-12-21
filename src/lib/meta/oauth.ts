@@ -110,13 +110,19 @@ export function validateState(state: string | null, cookie?: string) {
   );
   return digest(state);
 }
+class ExpiryError extends Error {}
+
 export async function verifiedExpiry(
   token: string,
   seconds: number | undefined,
   client: { client_id: string; client_secret: string }
 ) {
   const now = Date.now();
-  if (Number(seconds) > 0)
+  if (
+    Number.isSafeInteger(Number(seconds)) &&
+    Number(seconds) > 0 &&
+    Number(seconds) <= 86400 * 365
+  )
     return new Date(now + Number(seconds) * 1000).toISOString();
   const response = await graph(
     'debug_token',
@@ -126,16 +132,28 @@ export async function verifiedExpiry(
   const info = response.data as unknown as {
     is_valid: boolean;
     app_id: string;
-    expires_at: number;
+    expires_at?: number;
     data_access_expires_at?: number;
   };
-  check(info?.is_valid === true && String(info.app_id) === client.client_id);
-  const end =
-    Math.min(
-      Number(info.expires_at),
-      Number(info.data_access_expires_at) || Infinity
-    ) * 1000;
-  check(Number.isFinite(end) && end > now);
+  if (info?.is_valid !== true) throw new ExpiryError('expiry-invalid');
+  if (String(info.app_id) !== client.client_id)
+    throw new ExpiryError('expiry-app');
+  // A valid token can lack a fixed expiry. Respect both Meta deadlines
+  // independently and limit local access if neither is supplied.
+  const deadlines: number[] = [];
+  for (const value of [info.expires_at, info.data_access_expires_at]) {
+    if (value == null || value === 0 || String(value) === '0') continue;
+    const ms = Number(value) * 1000;
+    if (
+      !/^\d+$/.test(String(value)) ||
+      !Number.isSafeInteger(ms) ||
+      ms > 8640000000000000
+    )
+      throw new ExpiryError('expiry-format');
+    if (ms <= now) throw new ExpiryError('expiry-past');
+    deadlines.push(ms);
+  }
+  const end = deadlines.length ? Math.min(...deadlines) : now + 86400000;
   return new Date(end).toISOString();
 }
 export async function finish(
@@ -217,6 +235,7 @@ export async function finish(
         )
     );
   } catch (error) {
+    if (error instanceof ExpiryError) stage = error.message;
     const reason =
       stage +
       (error instanceof GraphError && Number.isInteger(error.code)

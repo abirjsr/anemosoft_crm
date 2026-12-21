@@ -142,3 +142,42 @@ it('checks the actual expiry when a repeat exchange omits expires_in', async () 
     vi.unstubAllGlobals();
   }
 });
+
+it('uses the earliest real deadline and limits valid tokens without deadlines', async () => {
+  const { verifiedExpiry } = await import('./oauth');
+  vi.stubEnv('META_SOCIAL_VERSION', 'v25.0');
+  const now = Date.now();
+  vi.spyOn(Date, 'now').mockReturnValue(now);
+  const end = Math.floor(now / 1000) + 900;
+  const verify = (expires_at?: number, data_access_expires_at?: number) => {
+    vi.stubGlobal('fetch', async () =>
+      Response.json({
+        data: {
+          is_valid: true,
+          app_id: '123',
+          expires_at,
+          data_access_expires_at,
+        },
+      })
+    );
+    return verifiedExpiry('test', undefined, {
+      client_id: '123',
+      client_secret: 'test',
+    });
+  };
+  try {
+    for (const expiry of [undefined, 0, end + 600]) {
+      expect(await verify(expiry, end)).toEqual(
+        new Date(end * 1000).toISOString()
+      );
+    }
+    expect(await verify(end, 0)).toEqual(new Date(end * 1000).toISOString());
+    expect(await verify(0, 0)).toEqual(new Date(now + 86400000).toISOString());
+    await expect(verify(1, end)).rejects.toThrow('expiry-past');
+    await expect(verify(end, 1)).rejects.toThrow('expiry-past');
+    await expect(verify(-1, end)).rejects.toThrow('expiry-format');
+  } finally {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  }
+});

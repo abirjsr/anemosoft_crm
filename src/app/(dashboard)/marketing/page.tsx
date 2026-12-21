@@ -213,7 +213,7 @@ export default function Marketing() {
                 : state === 'declined'
                   ? 'Meta did not grant access. Review your selection and try again.'
                   : 'Authorization failed. Retry or share this step with support: ' +
-                    (/^(code|exchange|permissions|expiry|storage)(-\d+)?$/.test(
+                    (/^(code|exchange|permissions|expiry(?:-invalid|-app|-format|-past)?|storage)(-\d+)?$/.test(
                       state
                     )
                       ? state
