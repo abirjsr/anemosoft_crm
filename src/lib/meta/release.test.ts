@@ -111,3 +111,34 @@ it('keeps origin checks and Graph configuration scoped to production', () => {
   vi.stubEnv('META_SOCIAL_VERSION', 'v26.0');
   expect(version()).toBe('v26.0');
 });
+
+it('checks the actual expiry when a repeat exchange omits expires_in', async () => {
+  const { verifiedExpiry } = await import('./oauth');
+  vi.stubEnv('META_SOCIAL_VERSION', 'v25.0');
+  const end = Math.floor(Date.now() / 1000) + 900;
+  const client = { client_id: '123', client_secret: 'test' };
+  const request = vi.fn(async () =>
+    Response.json({ data: { is_valid: true, app_id: '123', expires_at: end } })
+  );
+  vi.stubGlobal('fetch', request);
+  try {
+    await verifiedExpiry('example', 120, client);
+    expect(request).not.toHaveBeenCalled();
+    expect(await verifiedExpiry('example', undefined, client)).toBe(
+      new Date(end * 1000).toISOString()
+    );
+    await expect(
+      verifiedExpiry('example', undefined, { ...client, client_id: '321' })
+    ).rejects.toThrow();
+    request.mockImplementation(async () =>
+      Response.json({
+        data: { is_valid: false, app_id: '123', expires_at: end },
+      })
+    );
+    await expect(
+      verifiedExpiry('example', undefined, client)
+    ).rejects.toThrow();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

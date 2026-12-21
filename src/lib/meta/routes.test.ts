@@ -91,7 +91,7 @@ it('returns the OAuth result to the branch and rejects untrusted callback hosts'
     new Request('https://' + branch + '/api/meta/callback')
   );
   expect(response.headers.get('location')).toBe(
-    'https://' + branch + '/marketing?oauth=failed'
+    'https://' + branch + '/marketing?oauth=session'
   );
   expect(
     (await GET(new Request('https://other.vercel.app/api/meta/callback')))

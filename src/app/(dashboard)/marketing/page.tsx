@@ -39,8 +39,16 @@ const modules = {
   ads_read: 'Ad reporting',
   ads_manage: 'Ad management',
 };
-function Connections({ data, reload }: { data: Data; reload: () => void }) {
-  const [mod, set] = useState('facebook');
+function Connections({
+  data,
+  reload,
+  initial,
+}: {
+  data: Data;
+  reload: () => void;
+  initial: string;
+}) {
+  const [mod, set] = useState(initial);
   const [options, show] = useState<Asset[]>([]);
   const [selected, pick] = useState<string[]>([]);
   return (
@@ -172,6 +180,7 @@ function Connections({ data, reload }: { data: Data; reload: () => void }) {
 }
 export default function Marketing() {
   const [tab, go] = useState('Overview');
+  const [initialModule, selectModule] = useState('facebook');
   const [data, set] = useState<Data>();
   const [failure, fail] = useState('');
   const [post, edit] = useState<Post>();
@@ -190,11 +199,27 @@ export default function Marketing() {
       reload();
       const state = new URLSearchParams(location.search).get('oauth');
       if (state) {
+        const feature = new URLSearchParams(location.search).get('module');
+        if (feature && Object.hasOwn(modules, feature)) selectModule(feature);
         go('Integrations');
         if (state === 'connected')
           toast.success('Authorized. Select your assets.');
         else
-          toast.error('Authorization failed. Check app settings and grants.');
+          toast.error(
+            state.startsWith('missing_') && /^missing_[a-z_,]+$/.test(state)
+              ? 'Missing permissions: ' + state.slice(8)
+              : state === 'session' || state === 'state'
+                ? 'Login expired. Authorize again in one tab.'
+                : state === 'declined'
+                  ? 'Meta did not grant access. Review your selection and try again.'
+                  : 'Authorization failed. Retry or share this step with support: ' +
+                    (/^(code|exchange|permissions|expiry|storage)(-\d+)?$/.test(
+                      state
+                    )
+                      ? state
+                      : 'unknown'),
+            { duration: 15000 }
+          );
         history.replaceState(null, '', '/marketing');
       }
     }, 0);
@@ -359,7 +384,9 @@ export default function Marketing() {
           </div>
         </>
       )}
-      {tab === 'Integrations' && <Connections data={data} reload={reload} />}
+      {tab === 'Integrations' && (
+        <Connections data={data} reload={reload} initial={initialModule} />
+      )}
       {tab === 'Social calendar' && (
         <CalendarView data={data} admin={admin} edit={start} reload={reload} />
       )}

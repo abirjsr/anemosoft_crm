@@ -16,6 +16,7 @@ import {
   uuid,
   asset,
   audit,
+  GraphError,
 } from './core';
 export const scopes: Record<string, string> = {
   messenger_dm: 'pages_show_list,pages_manage_metadata,pages_messaging',
@@ -109,6 +110,34 @@ export function validateState(state: string | null, cookie?: string) {
   );
   return digest(state);
 }
+export async function verifiedExpiry(
+  token: string,
+  seconds: number | undefined,
+  client: { client_id: string; client_secret: string }
+) {
+  const now = Date.now();
+  if (Number(seconds) > 0)
+    return new Date(now + Number(seconds) * 1000).toISOString();
+  const response = await graph(
+    'debug_token',
+    client.client_id + '|' + client.client_secret,
+    { input_token: token }
+  );
+  const info = response.data as unknown as {
+    is_valid: boolean;
+    app_id: string;
+    expires_at: number;
+    data_access_expires_at?: number;
+  };
+  check(info?.is_valid === true && String(info.app_id) === client.client_id);
+  const end =
+    Math.min(
+      Number(info.expires_at),
+      Number(info.data_access_expires_at) || Infinity
+    ) * 1000;
+  check(Number.isFinite(end) && end > now);
+  return new Date(end).toISOString();
+}
 export async function finish(
   account: string,
   actor: string,
@@ -129,58 +158,77 @@ export async function finish(
       .single()
   );
   jar.set('meta_nonce', '', { maxAge: 0, path: '/api/meta/callback' });
-  const client = {
-    client_id: clientId(),
-    client_secret: env('META_APP_SECRET').split(',')[0].trim(),
-  };
-  const short = await graph(
-    'oauth/access_token',
-    '',
-    {
-      ...client,
-      redirect_uri: base + '/api/meta/callback',
-      code: str(q.get('code'), 8192),
-    },
-    true
-  );
-  const long = await graph(
-    'oauth/access_token',
-    '',
-    {
-      ...client,
-      grant_type: 'fb_exchange_token',
-      fb_exchange_token: str(short.access_token, 8192),
-    },
-    true
-  );
-  const token = str(long.access_token, 8192);
-  const grants = await list('me/permissions', token, 'permission,status');
-  check(
-    scope(module)
+  let stage = 'code';
+  try {
+    if (q.has('error')) stage = 'declined';
+    check(!q.has('error') && q.has('code'));
+    const client = {
+      client_id: clientId(),
+      client_secret: env('META_APP_SECRET').split(',')[0].trim(),
+    };
+    const short = await graph(
+      'oauth/access_token',
+      '',
+      {
+        ...client,
+        redirect_uri: base + '/api/meta/callback',
+        code: str(q.get('code'), 8192),
+      },
+      true
+    );
+    stage = 'exchange';
+    const long = await graph(
+      'oauth/access_token',
+      '',
+      {
+        ...client,
+        grant_type: 'fb_exchange_token',
+        fb_exchange_token: str(short.access_token, 8192),
+      },
+      true
+    );
+    const token = str(long.access_token, 8192);
+    stage = 'permissions';
+    const grants = await list('me/permissions', token, 'permission,status');
+    const missing = scope(module)
       .split(',')
-      .every((p) =>
-        grants.some((g) => g.permission === p && g.status === 'granted')
-      ),
-    'Missing permissions'
-  );
-  const expires_at = new Date(
-    Date.now() + Number(long.expires_in) * 1000
-  ).toISOString();
-  unwrap(
-    await db()
-      .from('meta_connections')
-      .upsert(
-        {
-          account_id: account,
-          actor,
-          module,
-          token: encrypt(token),
-          expires_at,
-        },
-        { onConflict: 'account_id,module' }
-      )
-  );
+      .filter(
+        (p) => !grants.some((g) => g.permission === p && g.status === 'granted')
+      );
+    if (missing.length) {
+      stage = 'missing_' + missing.join(',');
+      check(false);
+    }
+    stage = 'expiry';
+    const expires_at = await verifiedExpiry(token, long.expires_in, client);
+    stage = 'storage';
+    unwrap(
+      await db()
+        .from('meta_connections')
+        .upsert(
+          {
+            account_id: account,
+            actor,
+            module,
+            token: encrypt(token),
+            expires_at,
+          },
+          { onConflict: 'account_id,module' }
+        )
+    );
+  } catch (error) {
+    const reason =
+      stage +
+      (error instanceof GraphError && Number.isInteger(error.code)
+        ? '-' + error.code
+        : '');
+    await audit(account, actor, 'oauth_failed', module + ':' + reason).catch(
+      () => {}
+    );
+    return { module, status: reason };
+  }
   await audit(account, actor, 'authorized', module);
+  return { module, status: 'connected' };
 }
 export async function discover(
   account: string,
