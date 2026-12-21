@@ -20,6 +20,7 @@ type GraphRow = {
   daily_budget: string;
 };
 type GraphResponse = {
+  picture?: { data?: { url?: string } };
   data: GraphRow[];
   paging?: { next?: string; cursors?: { after: string } };
   id: string;

@@ -96,7 +96,7 @@ export async function POST(req: Request) {
         await disconnect(a, b.id);
         break;
       case 'upload':
-        await upload(a, (await req.formData()).get('file') as File);
+        result = await upload(a, (await req.formData()).get('file') as File);
         break;
       case 'preview':
         result = await media(a, b.media);

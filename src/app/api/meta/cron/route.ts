@@ -1,3 +1,4 @@
+import { db } from '@/lib/meta/core';
 import { runOne } from '@/lib/meta/posts';
 export const maxDuration = 60;
 export async function GET(req: Request) {
@@ -7,6 +8,34 @@ export async function GET(req: Request) {
     req.headers.get('authorization') !== 'Bearer ' + process.env.CRON_SECRET
   )
     return new Response(null, { status: 403 });
+  return drain();
+}
+
+export async function POST(req: Request) {
+  const token = req.headers
+    .get('authorization')
+    ?.match(
+      /^Bearer ([a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})$/i
+    )?.[1];
+  if (
+    !token ||
+    process.env.NEXT_PUBLIC_META_ENABLED !== 'true' ||
+    process.env.VERCEL_ENV !== 'production'
+  )
+    return new Response(null, { status: 403 });
+  const { data, error } = await db()
+    .from('social_worker_tickets')
+    .delete()
+    .eq('id', token)
+    .gt('expires_at', new Date().toISOString())
+    .select('probe')
+    .maybeSingle();
+  if (error || !data) return new Response(null, { status: 403 });
+  if (data.probe) return Response.json({ probe: true });
+  return drain();
+}
+
+async function drain() {
   const start = Date.now();
   let count = 0;
   while (count < 10 && Date.now() - start < 18000 && (await runOne())) count++;

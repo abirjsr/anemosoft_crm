@@ -1,5 +1,5 @@
 import Image from 'next/image';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import {
   addDays,
   addMonths,
@@ -124,7 +124,8 @@ export function CalendarView({
           .map((p) => (
             <div className="w-full space-y-2 border-t py-3" key={p.id}>
               <strong>
-                {data.assets.find((a) => a.id === p.asset)?.name} · {p.status}
+                {data.assets.find((a) => a.id === p.asset)?.name} ·{' '}
+                {data.assets.find((a) => a.id === p.asset)?.remote} · {p.status}
               </strong>{' '}
               · {format(p.due)} · {p.attempts} attempts
               <p className="break-words">
@@ -171,7 +172,33 @@ export function Composer({
     [link, url] = useState(post?.link || ''),
     [targets, set] = useState<string[]>(post ? [post.asset] : []),
     [media, pick] = useState<string[]>(post?.media || []);
-  const [preview, show] = useState<{ url: string; video: boolean }[]>([]);
+  const [uploads, add] = useState<Data['library']>([]);
+  const [uploading, uploadingNow] = useState(false);
+  const [failed, fail] = useState(false);
+  const [attempt, retry] = useState(0);
+  const [result, show] = useState<{
+    keys: string[];
+    attempt: number;
+    items: { url: string; video: boolean }[] | null;
+  }>();
+  const preview =
+    result?.keys === media && result.attempt === attempt
+      ? result.items
+      : undefined;
+  useEffect(() => {
+    if (!media.length) return;
+    let active = true;
+    api('preview', { media })
+      .then((items) => {
+        if (active) show({ keys: media, attempt, items });
+      })
+      .catch(() => {
+        if (active) show({ keys: media, attempt, items: null });
+      });
+    return () => {
+      active = false;
+    };
+  }, [media, attempt]);
   const [request] = useState(() => crypto.randomUUID()),
     [busy, lock] = useState(false);
   const local = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -180,6 +207,19 @@ export function Composer({
       post ? dateLabel(new Date(post.due), "yyyy-MM-dd'T'HH:mm") : ''
     );
   async function submit(mode: string) {
+    if (
+      mode !== 'Draft' &&
+      !confirm(
+        [
+          mode === 'Schedule'
+            ? 'Schedule for ' + when.replace('T', ' ') + ' ' + zone + '?'
+            : 'Queue for publishing now?',
+          ...selected.map((a) => a.name + ' · ' + a.kind + ' ' + a.remote),
+          media.length + ' media attached',
+        ].join('\n')
+      )
+    )
+      return;
     lock(true);
     try {
       const due =
@@ -207,6 +247,9 @@ export function Composer({
       (p) => p.asset === a.id && ['facebook', 'instagram'].includes(p.module)
     )
   );
+  const selected = assets.filter((a) => targets.includes(a.id));
+  const facebook = selected.some((a) => a.kind === 'page');
+  const invalid = facebook && (media.length > 1 || (!!link && !!media.length));
   const toggle = (l: string[], k: string) =>
     l.includes(k) ? l.filter((x) => x !== k) : [...l, k];
   return (
@@ -218,14 +261,33 @@ export function Composer({
               <p>Connect a publishing account in Integrations.</p>
             )}
             {assets.map((a) => (
-              <label key={a.id}>
+              <label key={a.id} className="flex items-center gap-2">
                 <input
                   type="checkbox"
-                  disabled={!!post}
+                  disabled={!!post || busy || uploading}
                   checked={targets.includes(a.id)}
                   onChange={() => set(toggle(targets, a.id))}
                 />{' '}
-                {a.name} · {a.kind}
+                {a.kind === 'page' && (
+                  <Image
+                    unoptimized
+                    width={36}
+                    height={36}
+                    alt=""
+                    className="rounded-full"
+                    src={'/api/meta/picture?id=' + encodeURIComponent(a.id)}
+                    onError={(e) => {
+                      e.currentTarget.hidden = true;
+                    }}
+                  />
+                )}
+                <span>
+                  {a.name}
+                  <small className="block">
+                    {a.kind === 'page' ? 'Facebook Page' : 'Instagram'} ·{' '}
+                    {a.remote}
+                  </small>
+                </span>
               </label>
             ))}
             <textarea
@@ -250,43 +312,95 @@ export function Composer({
           <input
             type="file"
             accept="image/jpeg,video/mp4"
-            onChange={(e) => {
+            disabled={busy || uploading || media.length >= 10}
+            onChange={async (e) => {
               const file = e.target.files?.[0];
+              e.target.value = '';
               if (file) {
+                if (
+                  facebook &&
+                  media.length &&
+                  !confirm(
+                    'Replace the current media selection with this file?'
+                  )
+                )
+                  return;
                 const f = new FormData();
                 f.set('file', file);
-                api('upload', f).then(reload);
+                uploadingNow(true);
+                try {
+                  const item = await api('upload', f);
+                  if (!item.id) throw Error();
+                  add((old) => [item, ...old]);
+                  pick((old) => (facebook ? [item.id] : [...old, item.id]));
+                  fail(false);
+                  reload();
+                } catch {
+                  fail(true);
+                } finally {
+                  uploadingNow(false);
+                }
               }
             }}
           />
-          {data.library.map((m) => (
+          <p role="status">
+            {uploading ? 'Uploading…' : media.length + ' selected'}
+          </p>
+          {failed && (
+            <div role="alert">
+              Upload failed. Retry or{' '}
+              <button onClick={() => fail(false)}>
+                Continue without this file
+              </button>
+            </div>
+          )}
+          {[
+            ...uploads,
+            ...data.library.filter((m) => !uploads.some((u) => u.id === m.id)),
+          ].map((m) => (
             <label key={m.id}>
               <input
                 type="checkbox"
                 checked={media.includes(m.id)}
+                disabled={
+                  busy ||
+                  uploading ||
+                  (!media.includes(m.id) && media.length >= 10)
+                }
                 onChange={() => {
                   pick(toggle(media, m.id));
-                  show([]);
                 }}
               />{' '}
               {m.name}
             </label>
           ))}
-          <button
-            disabled={!media.length}
-            onClick={() => api('preview', { media }).then(show)}
-          >
-            Preview selection
-          </button>
+          {invalid && (
+            <p role="alert">
+              Choose one Facebook attachment. With a photo or video, put the URL
+              in the post text and clear the link field.
+            </p>
+          )}
         </Panel>
       </div>
       <div className="space-y-4">
         <Panel title="Preview">
+          {selected.map((a) => (
+            <small key={a.id}>
+              {a.name} · {a.remote}
+            </small>
+          ))}
           <p className="whitespace-pre-wrap">
             {body || 'Your content will appear here.'}
           </p>
           <p>{link}</p>
-          {preview.map((m) =>
+          {!!media.length &&
+            !preview &&
+            (preview === null ? (
+              <button onClick={() => retry(attempt + 1)}>Retry preview</button>
+            ) : (
+              <p>Loading preview…</p>
+            ))}
+          {preview?.map((m) =>
             m.video ? (
               <video key={m.url} controls src={m.url} />
             ) : (
@@ -320,7 +434,14 @@ export function Composer({
                   className={m === 'Schedule' ? 'primary' : ''}
                   key={m}
                   disabled={
-                    busy || !targets.length || (m === 'Schedule' && !when)
+                    busy ||
+                    uploading ||
+                    failed ||
+                    invalid ||
+                    (!!media.length && !preview) ||
+                    !targets.length ||
+                    (!body.trim() && !link.trim() && !media.length) ||
+                    (m === 'Schedule' && !when)
                   }
                   onClick={() => submit(m)}
                 >

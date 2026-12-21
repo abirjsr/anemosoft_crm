@@ -34,13 +34,17 @@ export async function upload(account: string, file: File) {
   const name = str(file.name, 255);
   const path = account + '/' + crypto.randomUUID() + (jpg ? '.jpg' : '.mp4');
   unwrap(await library().upload(path, buf, { contentType: file.type }));
-  unwrap(
-    await db().from('media_assets').insert({
-      account_id: account,
-      path,
-      mime: file.type,
-      name,
-    })
+  return unwrap(
+    await db()
+      .from('media_assets')
+      .insert({
+        account_id: account,
+        path,
+        mime: file.type,
+        name,
+      })
+      .select('id,name,mime')
+      .single()
   );
 }
 export async function media(account: string, keys: string[]) {
