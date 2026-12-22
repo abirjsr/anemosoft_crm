@@ -122,3 +122,12 @@ Apply 062 after 060 and 061. The existing minute worker also picks up queued com
 5. Pausing stops unsent work when the worker checks the rule. In-flight requests may complete. Deleting a paused rule removes its delivery history and disables tracked links. A confirmed click is counted once per delivery after Continue. Treat Instagram handles and IDs as personal information and restrict access and retention accordingly.
 
 One top-level match per commenter per post per rule. The most specific matching rule takes precedence, then the oldest. Human takeover suppresses sending. Private replies are addressed by comment ID. A public reply is attempted only after Meta confirms the DM. No automatic second DM is scheduled. A later inbound DM can trigger separate direct message rules.
+
+### Facebook Page Messenger and comment replies
+
+The Page object uses https://anemosoftcrm.vercel.app/api/meta/webhook/facebook with its own private Facebook verification token. Keep the Instagram and WhatsApp callbacks. If the Page object already has another integration, check its owner before replacing the callback. To rotate the verification token set META_FACEBOOK_VERIFY_TOKEN in the production environment and reverify. Keep tokens out of source control.
+
+1. Configure the Page webhook fields messages and feed. Grant pages_messaging, pages_manage_metadata, pages_show_list, pages_read_engagement, pages_read_user_content and pages_manage_engagement for the combined connection. Check app review and access levels for use outside app roles.
+2. Use Marketing → Integrations → Facebook Messenger + Comments. Authorize, list and connect a Page by ID. This registers both grants for that Page and retains other subscribed fields. Messenger only is also available separately.
+3. Test a new incoming Page message from an eligible secondary account in Social inbox. For comments, select the Page in Automation rules and load its published posts. Pick a dedicated test post, enter an exact keyword, DM and HTTPS URL. Save paused. Review the audience before enabling. A top-level matching comment queues one private reply. Optional public replies follow successful delivery. Existing direct message rules are separate.
+4. Existing 060–062 tables and the worker support both networks. The ig_comment tables are scoped to the tenant and asset. Never route jobs based on display names. Check Comment leads and verify the private reply in Messenger. No live automation is enabled by deployment.

@@ -44,21 +44,29 @@ export function CommentRules({
 }: {
   data: Data;
   initialPost: string;
-  connect: () => void;
+  connect: (facebook: boolean) => void;
 }) {
-  const accounts = data.assets.filter((a) => a.kind === 'instagram');
+  const accounts = data.assets.filter(
+    (a) => a.kind === 'instagram' || a.kind === 'page'
+  );
+  const page = (key: string) =>
+    accounts.some((a) => a.id === key && a.kind === 'page');
   const ready = (asset: string) =>
     data.permissions.some(
       (p) =>
         p.asset === asset &&
-        p.module === 'instagram_comments' &&
+        p.module ===
+          (page(asset) ? 'facebook_comments' : 'instagram_comments') &&
         Date.parse(p.expires_at) > data.now
     );
   const [form, set] = useState({
     ...empty,
     media: initialPost,
-    asset: accounts[0]?.id || '',
+    asset:
+      accounts.find((a) => a.kind === 'instagram')?.id ||
+      (initialPost ? '' : accounts[0]?.id || ''),
   });
+  const facebook = page(form.asset);
   const [result, show] = useState<Results>();
   const [posts, list] = useState<
     { id: string; title: string; timestamp?: string; permalink?: string }[]
@@ -99,8 +107,12 @@ export function CommentRules({
       active = false;
     };
   }, [data, revision]);
-  const account = (id: string) =>
-    accounts.find((a) => a.id === id)?.name || 'Disconnected';
+  const account = (id: string) => {
+    const item = accounts.find((a) => a.id === id);
+    return item?.kind === 'page'
+      ? 'Facebook · ' + item.name + ' · ' + item.remote
+      : item?.name || 'Disconnected';
+  };
   const leads =
     result?.leads.filter((l) => !filter || l.rule_id === filter) || [];
   const reset = () => {
@@ -154,13 +166,16 @@ export function CommentRules({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold">Instagram · Comment to DM</h2>
+          <h2 className="text-lg font-semibold">
+            Facebook & Instagram · Comment to DM
+          </h2>
           <p>
             Send one private link when a top-level comment matches a keyword.
           </p>
         </div>
-        <button onClick={connect}>
-          Connect comments + DM <ArrowUpRight size={15} />
+        <button onClick={() => connect(facebook)}>
+          Connect {facebook ? 'Facebook' : 'Instagram'}{' '}
+          <ArrowUpRight size={15} />
         </button>
       </div>
       {failed && (
@@ -180,7 +195,7 @@ export function CommentRules({
           >
             <fieldset disabled={busy} className="grid min-w-0 gap-3">
               <label>
-                Instagram account
+                Facebook Page or Instagram account
                 <select
                   required
                   disabled={!!form.id}
@@ -193,26 +208,34 @@ export function CommentRules({
                   <option value="">Select account</option>
                   {accounts.map((a) => (
                     <option value={a.id} key={a.id}>
-                      {a.name}
+                      {account(a.id)}
                     </option>
                   ))}
                 </select>
               </label>
               {!ready(form.asset) && (
                 <p>
-                  Connect Instagram comments + DM in Integrations and subscribe
-                  to the Instagram comments webhook before enabling. You can
-                  save a draft for a linked account now.
+                  {facebook ? (
+                    'Connect Facebook Messenger + Comments and subscribe to Page messages and feed.'
+                  ) : (
+                    <>
+                      Connect Instagram comments + DM in Integrations and
+                      subscribe to the Instagram comments webhook before
+                      enabling. You can save a draft for a linked account now.
+                    </>
+                  )}
                 </p>
               )}
               <div className="flex items-end gap-2">
                 <label className="min-w-0 flex-1">
-                  Post or Reel
+                  {facebook ? 'Facebook post' : 'Post or Reel'}
                   <select
                     value={form.media}
                     onChange={(e) => change('media', e.target.value)}
                   >
-                    <option value="">All posts and Reels</option>
+                    <option value="">
+                      {facebook ? 'All Page posts' : 'All posts and Reels'}
+                    </option>
                     {form.media &&
                       !visible.some((p) => p.id === form.media) && (
                         <option value={form.media}>
@@ -289,9 +312,15 @@ export function CommentRules({
                 </>
               )}
               <label>
-                Instagram post / Reel link or media ID
+                {facebook
+                  ? 'Facebook post ID'
+                  : 'Instagram post / Reel link or media ID'}
                 <input
-                  placeholder="https://www.instagram.com/p/…/"
+                  placeholder={
+                    facebook
+                      ? 'Choose a post above or paste the numeric post ID'
+                      : 'https://www.instagram.com/p/…/'
+                  }
                   value={form.media}
                   onChange={(e) => change('media', e.target.value.trim())}
                 />
@@ -301,7 +330,9 @@ export function CommentRules({
                   ? form.media.startsWith('https://')
                     ? 'Only this linked post. Instagram must deliver comments and allow access to its permalink.'
                     : 'Only the selected media ID.'
-                  : 'No post selected · applies to all posts and Reels.'}
+                  : facebook
+                    ? 'No post selected · applies to all posts on this Page.'
+                    : 'No post selected · applies to all posts and Reels.'}
               </p>
               <label>
                 Exact keywords · comma separated
@@ -458,7 +489,10 @@ export function CommentRules({
                             'Enable automatic replies for ' +
                               account(r.asset) +
                               ' · ' +
-                              (r.media || 'ALL posts and Reels') +
+                              (r.media ||
+                                (page(r.asset)
+                                  ? 'ALL Page posts'
+                                  : 'ALL posts and Reels')) +
                               '?',
                             'Exact comments: ' + r.keywords.join(', '),
                             'Private DM: ' + r.message,
@@ -549,7 +583,7 @@ export function CommentRules({
                 <tr>
                   {[
                     'Received',
-                    'Instagram user',
+                    'Commenter',
                     'Media ID',
                     'Keyword',
                     'Delivery',

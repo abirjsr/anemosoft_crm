@@ -136,7 +136,25 @@ it('rejects activation and changes to existing budgets while live spending is di
     ).rejects.toThrow('disabled');
 });
 
-import { enableInstagramPage } from './oauth';
+import { enableInstagramPage, subscribePage } from './oauth';
+it('adds Page feed and messages without removing unrelated subscriptions', async () => {
+  vi.stubEnv('META_SOCIAL_VERSION', 'v25.0');
+  vi.stubEnv('META_APP_ID', '123');
+  const f = vi
+    .fn()
+    .mockResolvedValueOnce(
+      Response.json({
+        data: [{ id: '123', subscribed_fields: ['leadgen', 'feed'] }],
+      })
+    )
+    .mockResolvedValueOnce(Response.json({ success: true }));
+  vi.stubGlobal('fetch', f);
+  await subscribePage('456', 'token', ['messages', 'feed']);
+  expect(f.mock.calls[1][1].body.get('subscribed_fields')).toBe(
+    'messages,feed,leadgen'
+  );
+  expect(scope('facebook_comments')).toContain('pages_messaging');
+});
 it('installs Instagram on the linked Page without requesting Messenger messages', async () => {
   vi.stubEnv('META_SOCIAL_VERSION', 'v25.0');
   vi.stubEnv('META_APP_ID', '123');

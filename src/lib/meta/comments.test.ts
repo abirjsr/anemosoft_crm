@@ -2,6 +2,8 @@ import { it, expect, vi, afterEach } from 'vitest';
 import {
   matchComment,
   mediaTarget,
+  pageChange,
+  pagePost,
   destination,
   parseKeywords,
   runComment,
@@ -82,7 +84,7 @@ it('matches exact normalized keywords and prioritizes the specific post', () => 
   expect(() => destination('http://example.org')).toThrow();
   expect(() => destination('https://a:b@example.org')).toThrow();
 });
-function fixture(human = false, enabled = true) {
+function fixture(human = false, enabled = true, fb = false) {
   const job = {
     id: 'a',
     rule_id: 'rule',
@@ -91,10 +93,11 @@ function fixture(human = false, enabled = true) {
     peer: '123',
     event_time: new Date(time).toISOString(),
     created_at: new Date(time).toISOString(),
-    comment_id: '99',
+    comment_id: fb ? '77_99' : '99',
     destination: 'https://example.org/file',
   };
   const r = {
+    kind: fb ? 'page' : 'instagram',
     ...rule,
     enabled,
     message: 'Your guide',
@@ -118,12 +121,78 @@ function fixture(human = false, enabled = true) {
   };
   vi.mocked(db).mockReturnValue(q as unknown as ReturnType<typeof db>);
   vi.mocked(scoped).mockReturnValue(q as unknown as ReturnType<typeof scoped>);
-  vi.mocked(asset).mockResolvedValue({ kind: 'instagram', token: 'test' });
+  vi.mocked(asset).mockResolvedValue({
+    kind: fb ? 'page' : 'instagram',
+    remote: '888',
+    token: 'test',
+  });
   vi.stubEnv('META_SOCIAL_VERSION', 'v25.0');
   const f = vi.fn();
   vi.stubGlobal('fetch', f);
   return { q, f };
 }
+const feed = {
+  field: 'feed',
+  value: {
+    item: 'comment',
+    verb: 'add',
+    message: 'EDIT',
+    from: { id: '123' },
+    comment_id: '77_99',
+    post_id: '888_77',
+    parent_id: '888_77',
+    created_time: entry.time,
+  },
+};
+it('isolates Page targets and ignores replies, edits, self comments and mismatched Pages', async () => {
+  expect(pagePost('888', '77')).toBe('888_77');
+  expect(() => pagePost('888', '999_77')).toThrow();
+  expect(() => pagePost('888', 'anything/messages')).toThrow();
+  const { q } = fixture(false, true, true);
+  for (const override of [
+    { verb: 'edited' },
+    { verb: 'remove' },
+    { item: 'reaction' },
+    { parent_id: '77_33' },
+    { post_id: '777_77' },
+    { from: { id: '888' } },
+    { comment_id: '77_99/likes' },
+  ]) {
+    await enqueueComments(
+      [
+        {
+          ...entry,
+          changes: [{ ...feed, value: { ...feed.value, ...override } }],
+        },
+      ],
+      'page'
+    );
+  }
+  expect(q.insert).not.toHaveBeenCalled();
+  expect(pageChange('888', feed)?.value?.id).toBe('77_99');
+  await enqueueComments([{ ...entry, changes: [feed] }], 'page');
+  expect(q.insert).toHaveBeenCalledWith(
+    expect.objectContaining({
+      media: '888_77',
+      comment_id: '77_99',
+      keyword: 'edit',
+      peer: '123',
+    })
+  );
+});
+it('routes Facebook private replies through the Page and public replies through the comment', async () => {
+  const { f } = fixture(false, true, true);
+  f.mockResolvedValueOnce(
+    Response.json({ message_id: 'message' })
+  ).mockResolvedValueOnce(Response.json({ id: 'reply' }));
+  await runComment();
+  expect(asset).toHaveBeenCalledWith('tenant', 'ig', 'facebook_comments');
+  expect(f.mock.calls[0][0]).toContain('/888/messages');
+  expect(JSON.parse(f.mock.calls[0][1].body.get('recipient'))).toEqual({
+    comment_id: '77_99',
+  });
+  expect(f.mock.calls[1][0]).toContain('/77_99/comments');
+});
 it('queues matching changes without sending from the webhook and tolerates duplicate events', async () => {
   const { q, f } = fixture();
   await enqueueComments([{ ...entry, changes: [c] }]);

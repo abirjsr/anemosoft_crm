@@ -20,6 +20,8 @@ import {
   Problem,
 } from './core';
 export const scopes: Record<string, string> = {
+  facebook_comments:
+    'pages_show_list,pages_manage_metadata,pages_messaging,pages_read_engagement,pages_read_user_content,pages_manage_engagement',
   instagram_comments:
     'pages_show_list,pages_manage_metadata,pages_read_engagement,instagram_basic,instagram_manage_comments,instagram_manage_messages',
   messenger_dm: 'pages_show_list,pages_manage_metadata,pages_messaging',
@@ -256,15 +258,30 @@ export async function finish(
 // The linked Page only needs an app subscription. Page "messages" would
 // request Messenger access (pages_messaging) outside the Instagram grant.
 export async function enableInstagramPage(page: string, token: string) {
+  return subscribePage(page, token, []);
+}
+export async function subscribePage(
+  page: string,
+  token: string,
+  required: string[]
+) {
   const path = id(page) + '/subscribed_apps';
   const app = clientId();
   let step = 'read';
+  const fields = new Set(required);
   try {
     let after = '';
     for (let i = 0; i < 50; i++) {
       const result = await graph(path, token, after ? { after } : {});
       const current = result.data.find((row) => String(row.id) === app);
-      if (current && current.subscribed_fields?.length) return;
+      if (current?.subscribed_fields?.length) {
+        if (
+          required.every((field) => current.subscribed_fields!.includes(field))
+        )
+          return;
+        for (const field of current.subscribed_fields) fields.add(field);
+        break;
+      }
       if (current && !Array.isArray(current.subscribed_fields))
         throw new Problem(
           'Page subscription fields unavailable. Check Meta app access.'
@@ -277,7 +294,7 @@ export async function enableInstagramPage(page: string, token: string) {
     const result = await graph(
       path,
       token,
-      { subscribed_fields: 'feed' },
+      { subscribed_fields: fields.size ? [...fields].join(',') : 'feed' },
       true
     );
     check(
@@ -291,7 +308,7 @@ export async function enableInstagramPage(page: string, token: string) {
           step +
           ' linked Page subscription (Meta ' +
           error.code +
-          '). Check pages_manage_metadata and access to the linked Facebook Page.'
+          '). Check pages_manage_metadata, Page access and the selected messaging permissions.'
       );
     }
     throw error;
@@ -330,6 +347,14 @@ export async function discover(
     const a = options.find((x) => x.remote === id(key));
     check(a && a.token, 'Unavailable account');
     const { token, ...fields } = a;
+    if (module === 'facebook_comments' || module === 'messenger_dm') {
+      check(a.kind === 'page');
+      await subscribePage(
+        a.remote,
+        token,
+        module === 'facebook_comments' ? ['messages', 'feed'] : ['messages']
+      );
+    }
     if (module === 'instagram_dm' || module === 'instagram_comments')
       await enableInstagramPage(id(a.parent), token);
     const row = unwrap(
@@ -342,24 +367,19 @@ export async function discover(
         .select('id')
         .single()
     );
-    if (module === 'messenger_dm')
-      await graph(
-        (a.parent || a.remote) + '/subscribed_apps',
-        token,
-        { subscribed_fields: 'messages' },
-        true
-      );
+    const grants =
+      module === 'facebook_comments' ? [module, 'messenger_dm'] : [module];
     unwrap(
       await db()
         .from('meta_asset_permissions')
         .upsert(
-          {
+          grants.map((grant) => ({
             account_id: account,
             asset: row.id,
-            module,
+            module: grant,
             token: encrypt(token),
             expires_at: c.expires_at,
-          },
+          })),
           { onConflict: 'account_id,asset,module' }
         )
     );

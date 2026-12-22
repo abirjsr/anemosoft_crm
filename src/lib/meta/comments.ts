@@ -65,8 +65,15 @@ type Input = {
   updated: string;
 };
 async function channel(a: string, k: string) {
-  const t = await asset(a, k, mod);
-  check(t.kind === 'instagram', 'Select an Instagram account');
+  const row = unwrap(
+    await scoped(a, 'meta_assets', 'kind').eq('id', k).single()
+  );
+  check(
+    row.kind === 'page' || row.kind === 'instagram',
+    'Choose a Page or Instagram profile'
+  );
+  const t = await asset(a, k, row.kind === 'page' ? 'facebook_comments' : mod);
+  check(t.kind === row.kind);
   return t;
 }
 export async function commentAction(a: string, b: Input) {
@@ -89,13 +96,29 @@ export async function commentAction(a: string, b: Input) {
     const draft = await generateReply({
       config,
       systemPrompt:
-        'Write one short friendly Instagram public comment, in the language of the provided DM. Tell the reader to check their DMs. Do not include a URL or quote private details. Return only the public reply.',
+        'Write one short friendly public reply, in the language of the provided DM. Tell the reader to check their inbox. Do not include a URL or quote private details. Return only the public reply.',
       messages: [{ role: 'user', content: str(b.message, 900) }],
     });
     return { text: str(draft.text, 500) };
   }
   if (b.action === 'commentMedia') {
     const t = await channel(a, uuid(b.asset));
+    if (t.kind === 'page') {
+      const result = await graph(id(t.remote) + '/published_posts', t.token, {
+        fields: 'id,message,permalink_url,created_time',
+        limit: '50',
+        ...(b.after ? { after: str(b.after, 8192) } : {}),
+      });
+      return {
+        after: result.paging?.next ? result.paging.cursors?.after : undefined,
+        items: result.data.map((m) => ({
+          id: pagePost(t.remote, m.id),
+          title: (m.message || m.permalink_url || m.id).slice(0, 80),
+          timestamp: m.created_time,
+          permalink: m.permalink_url,
+        })),
+      };
+    }
     const result = await graph(id(t.remote) + '/media', t.token, {
       fields: 'id,caption,permalink,media_product_type,timestamp',
       limit: '50',
@@ -155,7 +178,7 @@ export async function commentAction(a: string, b: Input) {
   const target = unwrap(
     await scoped(a, 'meta_assets')
       .eq('id', key)
-      .eq('kind', 'instagram')
+      .in('kind', ['instagram', 'page'])
       .single()
   );
   const variants = String(b.variants || '')
@@ -169,7 +192,11 @@ export async function commentAction(a: string, b: Input) {
   const row = {
     account_id: a,
     asset: target.id,
-    media: b.media ? mediaTarget(b.media) : null,
+    media: b.media
+      ? target.kind === 'page'
+        ? pagePost(target.remote, b.media)
+        : mediaTarget(b.media)
+      : null,
     keywords: parseKeywords(b.keywords),
     message: str(b.message, 900),
     destination: destination(b.destination),
@@ -214,11 +241,58 @@ type Change = {
     id?: string;
     text?: string;
     parent_id?: string;
+    post_id?: string;
+    comment_id?: string;
+    message?: string;
+    item?: string;
+    verb?: string;
+    created_time?: number;
     from?: { id?: string; username?: string };
     media?: { id?: string; media_product_type?: string };
   };
 };
 type Entry = { id: string; time: number; changes?: Change[] };
+const composite = /^\d{1,32}(?:_\d{1,32})?$/;
+export function pagePost(page: string, value: string) {
+  check(
+    typeof value === 'string' && composite.test(value),
+    'Select a Facebook post or enter its numeric ID.'
+  );
+  const prefix = id(page) + '_';
+  check(
+    !value.includes('_') || value.startsWith(prefix),
+    'Post belongs to another Page.'
+  );
+  return value.includes('_') ? value : prefix + value;
+}
+export function pageChange(page: string, change: Change): Change | undefined {
+  const v = change.value;
+  if (
+    change.field !== 'feed' ||
+    v?.item !== 'comment' ||
+    v.verb !== 'add' ||
+    !v.comment_id ||
+    !composite.test(v.comment_id) ||
+    !v.post_id ||
+    !composite.test(v.post_id) ||
+    !v.from?.id ||
+    !v.message
+  )
+    return;
+  if (v.post_id.includes('_') && !v.post_id.startsWith(page + '_')) return;
+  const post = pagePost(page, v.post_id);
+  if (v.parent_id && v.parent_id !== post && v.parent_id !== post.split('_')[1])
+    return;
+  return {
+    field: 'comments',
+    value: {
+      id: v.comment_id,
+      text: v.message,
+      from: { id: v.from.id },
+      media: { id: post },
+    },
+  };
+}
 type Rule = {
   id: string;
   media: string | null;
@@ -230,7 +304,8 @@ export function matchComment(
   c: Change,
   active: Rule[],
   now = Date.now(),
-  permalink?: string
+  permalink?: string,
+  facebook = false
 ) {
   const v = c.value;
   if (
@@ -245,7 +320,13 @@ export function matchComment(
     v.media.media_product_type === 'STORY'
   )
     return;
-  if (![v.id, v.from.id, v.media.id].every((k) => /^\d{1,32}$/.test(k))) return;
+  if (
+    !/^\d{1,32}$/.test(v.from.id) ||
+    ![v.id, v.media.id].every((k) =>
+      facebook ? composite.test(k) : /^\d{1,32}$/.test(k)
+    )
+  )
+    return;
   const time = entry.time < 1e12 ? entry.time * 1000 : entry.time;
   if (
     !Number.isFinite(time) ||
@@ -274,14 +355,25 @@ export function matchComment(
       event_time: new Date(time).toISOString(),
     };
 }
-export async function enqueueComments(entries: Entry[]) {
+export async function enqueueComments(
+  entries: Entry[],
+  object: 'instagram' | 'page' = 'instagram'
+) {
+  const fb = object === 'page';
   for (const entry of entries) {
-    if (!entry.changes?.some((c) => c.field === 'comments')) continue;
+    if (
+      !entry.changes?.some((c) =>
+        fb
+          ? c.field === 'feed' && c.value?.item === 'comment'
+          : c.field === 'comments'
+      )
+    )
+      continue;
     const channels = unwrap(
       await db()
         .from('meta_assets')
         .select('id,account_id')
-        .eq('kind', 'instagram')
+        .eq('kind', object)
         .eq('remote', id(entry.id))
         .limit(2)
     );
@@ -294,9 +386,12 @@ export async function enqueueComments(entries: Entry[]) {
         .order('created_at')
     );
     const links = new Map<string, string>();
-    for (const c of entry.changes) {
+    for (const original of entry.changes) {
+      const c = fb ? pageChange(entry.id, original) : original;
+      if (!c) continue;
       const media = c.value?.media?.id;
       if (
+        !fb &&
         media &&
         c.field === 'comments' &&
         !c.value?.parent_id &&
@@ -318,11 +413,14 @@ export async function enqueueComments(entries: Entry[]) {
         links.set(media, mediaTarget(remote.permalink));
       }
       const item = matchComment(
-        entry,
+        fb && original.value?.created_time
+          ? { ...entry, time: Number(original.value.created_time) }
+          : entry,
         c,
         active,
         Date.now(),
-        media ? links.get(media) : undefined
+        media ? links.get(media) : undefined,
+        fb
       );
       if (!item) continue;
       const rule = active.find((r) => r.id === item.rule_id)!;
@@ -344,13 +442,15 @@ export async function enqueueComments(entries: Entry[]) {
 export async function privateReply(
   token: string,
   comment: string,
-  message: string
+  message: string,
+  page?: string
 ) {
+  check(composite.test(comment));
   const response = await graph(
-    'me/messages',
+    (page ? id(page) : 'me') + '/messages',
     token,
     {
-      recipient: JSON.stringify({ comment_id: id(comment) }),
+      recipient: JSON.stringify({ comment_id: page ? comment : id(comment) }),
       message: JSON.stringify({ text: str(message, 1000) }),
     },
     true
@@ -403,12 +503,18 @@ export async function runComment() {
       ? trackingOrigin() + '/api/meta/go?k=' + job.click_key
       : destination(job.destination);
     attempted = true;
-    await privateReply(target.token, job.comment_id, rule.message + '\n' + url);
+    const fb = target.kind === 'page';
+    await privateReply(
+      target.token,
+      job.comment_id,
+      rule.message + '\n' + url,
+      fb ? id(target.remote) : undefined
+    );
     sent = true;
     await update({ sent_at: new Date().toISOString(), status: 'sent' });
     if (rule.variants.length) {
       const result = await graph(
-        id(job.comment_id) + '/replies',
+        fb ? job.comment_id + '/comments' : id(job.comment_id) + '/replies',
         target.token,
         { message: rule.variants[randomInt(rule.variants.length)] },
         true
@@ -421,7 +527,7 @@ export async function runComment() {
       e instanceof GraphError
         ? 'Meta ' + e.code
         : attempted
-          ? 'Check Instagram before replying manually'
+          ? 'Check the connected account before replying manually'
           : 'Check comments authorization';
     await update({
       status: sent

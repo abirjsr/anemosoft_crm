@@ -34,7 +34,8 @@ const tabs = {
 const modules = {
   facebook: 'Facebook Pages',
   instagram: 'Instagram accounts',
-  messenger_dm: 'Messenger replies',
+  facebook_comments: 'Facebook Messenger + Comments',
+  messenger_dm: 'Messenger only',
   instagram_dm: 'Instagram DMs',
   instagram_comments: 'Instagram comments + DM',
   businesses: 'Business managers',
@@ -63,6 +64,14 @@ function Connections({
       <Panel title="Connect Meta assets">
         <button
           type="button"
+          aria-pressed={mod === 'facebook_comments'}
+          className={mod === 'facebook_comments' ? 'primary' : ''}
+          onClick={() => choose('facebook_comments')}
+        >
+          <MessagesSquare size={16} /> Facebook Messenger + Comments
+        </button>
+        <button
+          type="button"
           aria-pressed={mod === 'instagram_comments'}
           className={mod === 'instagram_comments' ? 'primary' : ''}
           onClick={() => choose('instagram_comments')}
@@ -80,7 +89,14 @@ function Connections({
             </option>
           ))}
         </select>
-        {mod === 'instagram_comments' ? (
+        {mod === 'facebook_comments' || mod === 'messenger_dm' ? (
+          <p>
+            Authorize and connect the correct Facebook Page by ID. In Meta
+            Webhooks choose Page and subscribe to{' '}
+            {mod === 'facebook_comments' ? 'messages and feed' : 'messages'}.
+            New replies appear in Social inbox. Comment rules start paused.
+          </p>
+        ) : mod === 'instagram_comments' ? (
           <p>
             Authorize comments, then choose List assets and connect your
             Instagram profile. Subscribe to comments in Meta Webhooks before
@@ -226,7 +242,12 @@ export default function Marketing() {
         setInitialPost('https://www.instagram.com/p/' + postCode + '/');
         go('Automation rules');
       }
-      if (state || feature === 'instagram_comments') {
+      if (
+        state ||
+        feature === 'instagram_comments' ||
+        feature === 'facebook_comments' ||
+        feature === 'messenger_dm'
+      ) {
         if (feature && Object.hasOwn(modules, feature)) selectModule(feature);
         go('Integrations');
       }
@@ -440,8 +461,8 @@ export default function Marketing() {
         <CommentRules
           initialPost={initialPost}
           data={data}
-          connect={() => {
-            selectModule('instagram_comments');
+          connect={(facebook) => {
+            selectModule(facebook ? 'facebook_comments' : 'instagram_comments');
             go('Integrations');
           }}
         />

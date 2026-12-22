@@ -1,4 +1,7 @@
 type GraphRow = {
+  message?: string;
+  created_time?: string;
+  permalink_url?: string;
   timestamp?: string;
   caption?: string;
   permalink?: string;

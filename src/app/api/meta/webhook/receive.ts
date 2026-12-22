@@ -1,6 +1,6 @@
 import { signed, inbound } from '@/lib/meta/dm';
 import { enqueueComments } from '@/lib/meta/comments';
-export async function receive(req: Request, channel?: 'instagram') {
+export async function receive(req: Request, channel?: 'instagram' | 'page') {
   if (process.env.NEXT_PUBLIC_META_ENABLED !== 'true')
     return new Response(null, { status: 404 });
   const raw = await req.text();
@@ -11,7 +11,8 @@ export async function receive(req: Request, channel?: 'instagram') {
     if (channel && payload?.object !== channel)
       return new Response(null, { status: 400 });
     await inbound(payload);
-    if (payload.object === 'instagram') await enqueueComments(payload.entry);
+    if (payload.object === 'instagram' || payload.object === 'page')
+      await enqueueComments(payload.entry, payload.object);
     return new Response('OK');
   } catch {
     return new Response(null, { status: 503 });

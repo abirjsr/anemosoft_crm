@@ -89,6 +89,7 @@ export async function inbound(payload: {
   if (!['page', 'instagram'].includes(payload.object)) return;
   const ig = payload.object === 'instagram';
   for (const entry of payload.entry) {
+    if (!entry.messaging?.length) continue;
     const channel = unwrap(
       await db()
         .from('meta_assets')
@@ -102,6 +103,7 @@ export async function inbound(payload: {
     const permission = unwrap(
       await scoped(a, 'meta_asset_permissions', 'asset')
         .eq('asset', channel.id)
+        .gt('expires_at', new Date().toISOString())
         .eq('module', ig ? 'instagram_dm' : 'messenger_dm')
         .maybeSingle()
     );

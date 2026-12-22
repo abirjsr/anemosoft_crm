@@ -24,7 +24,12 @@ export function Inbox({
     }
   }
   const thread = data.threads.find((t) => t.id === id);
-  const name = (k: string) => data.assets.find((a) => a.id === k)?.name;
+  const name = (k: string) => {
+    const a = data.assets.find((a) => a.id === k);
+    return a?.kind === 'page'
+      ? 'Messenger · ' + a.name + ' · ' + a.remote
+      : a?.name;
+  };
   async function open(key: string) {
     const rows = await api('history', { id: key });
     set(key);
