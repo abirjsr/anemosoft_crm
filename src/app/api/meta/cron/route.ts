@@ -1,5 +1,6 @@
 import { db } from '@/lib/meta/core';
 import { runOne } from '@/lib/meta/posts';
+import { runComment } from '@/lib/meta/comments';
 export const maxDuration = 60;
 export async function GET(req: Request) {
   if (
@@ -38,6 +39,14 @@ export async function POST(req: Request) {
 async function drain() {
   const start = Date.now();
   let count = 0;
-  while (count < 10 && Date.now() - start < 18000 && (await runOne())) count++;
-  return Response.json({ count });
+  let comments = 0;
+  while (count + comments < 10 && Date.now() - start < 18000) {
+    const published = await runOne();
+    if (published) count++;
+    if (Date.now() - start >= 18000 || count + comments >= 10) break;
+    const processed = await runComment();
+    if (processed) comments++;
+    if (!published && !processed) break;
+  }
+  return Response.json({ count, comments });
 }

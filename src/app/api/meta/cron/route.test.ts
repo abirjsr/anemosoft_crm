@@ -2,6 +2,9 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { POST } from './route';
 import { runOne } from '@/lib/meta/posts';
 import { db } from '@/lib/meta/core';
+vi.mock('@/lib/meta/comments', () => ({
+  runComment: vi.fn(async () => false),
+}));
 vi.mock('@/lib/meta/posts', () => ({ runOne: vi.fn(async () => false) }));
 vi.mock('@/lib/meta/core', () => ({ db: vi.fn() }));
 afterEach(() => {

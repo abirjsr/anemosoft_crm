@@ -110,3 +110,15 @@ For production with 060 installed, deploy the POST worker before applying 061_so
 Use the Instagram webhook object and subscribe to messages at https://anemosoftcrm.vercel.app/api/meta/webhook/instagram. Preserve the WhatsApp and Page callbacks. Use the separately delivered Instagram verification token for Anemosoft. To rotate, set META_INSTAGRAM_VERIFY_TOKEN on the server, redeploy and verify again. Other installations require their own variable. All inbound POST requests still require the Meta App signature.
 
 In Integrations authorize Instagram DMs separately and connect the linked account. Keep Automation rules empty for inbound testing. Send a DM from a second eligible account and refresh Social inbox. Never paste credentials into chat or commit the token file.
+
+### Instagram comment to DM
+
+Apply 062 after 060 and 061. The existing minute worker also picks up queued comment replies. Check delivery statuses before a manual resend. Timeouts go to review to avoid duplicates. This migration targets the existing Anemosoft production callback. For another installation change the scheduler URL in both 061 and 062 first.
+
+1. In the Meta Instagram webhook object enable comments alongside messages. Leave the existing Instagram callback and WhatsApp callback in place. Check access to instagram_manage_comments and instagram_manage_messages with Meta before onboarding other businesses.
+2. In Marketing → Integrations choose Instagram comments + DM, authorize the linked account, then list and connect the profile. Existing DM and publishing grants remain separate.
+3. In Automation rules select the account and load recent posts or enter a numeric media ID. Blank targets all posts and Reels. Enter exact keywords separated by commas, the DM and an HTTPS destination. Optional public replies use one variation per line. AI drafts use the configured provider and can be edited before enabling.
+4. Test the draft locally in the preview, save paused, then explicitly enable only after reviewing the exact audience and content. For a live test use a dedicated post and a unique keyword from an eligible test account. Refresh to inspect leads, DM confirmations, public replies and link opens among the latest 500 matches.
+5. Pausing stops unsent work when the worker checks the rule. In-flight requests may complete. Deleting a paused rule removes its delivery history and disables tracked links. A confirmed click is counted once per delivery after Continue. Treat Instagram handles and IDs as personal information and restrict access and retention accordingly.
+
+One top-level match per commenter per post per rule. The most specific matching rule takes precedence, then the oldest. Human takeover suppresses sending. Private replies are addressed by comment ID. A public reply is attempted only after Meta confirms the DM. No automatic second DM is scheduled. A later inbound DM can trigger separate direct message rules.

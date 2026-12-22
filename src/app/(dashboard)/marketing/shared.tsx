@@ -74,6 +74,9 @@ export async function api(action: string, body: object = {}) {
       ![
         'history',
         'overview',
+        'commentRules',
+        'commentMedia',
+        'commentDraft',
         'discover',
         'preview',
         'assist',

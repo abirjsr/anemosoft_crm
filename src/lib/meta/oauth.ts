@@ -20,6 +20,8 @@ import {
   Problem,
 } from './core';
 export const scopes: Record<string, string> = {
+  instagram_comments:
+    'pages_show_list,pages_manage_metadata,pages_read_engagement,instagram_basic,instagram_manage_comments,instagram_manage_messages',
   messenger_dm: 'pages_show_list,pages_manage_metadata,pages_messaging',
   instagram_dm:
     'pages_show_list,pages_manage_metadata,pages_read_engagement,instagram_basic,instagram_manage_messages',
@@ -328,7 +330,7 @@ export async function discover(
     const a = options.find((x) => x.remote === id(key));
     check(a && a.token, 'Unavailable account');
     const { token, ...fields } = a;
-    if (module === 'instagram_dm')
+    if (module === 'instagram_dm' || module === 'instagram_comments')
       await enableInstagramPage(id(a.parent), token);
     const row = unwrap(
       await db()

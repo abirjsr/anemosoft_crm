@@ -1,4 +1,5 @@
 import { ads } from '@/lib/meta/ads';
+import { commentAction } from '@/lib/meta/comments';
 import { inbox } from '@/lib/meta/dm';
 import { save, change, upload, media } from '@/lib/meta/posts';
 import {
@@ -43,6 +44,14 @@ export async function POST(req: Request) {
     if (action !== 'overview') await audit(a, u, action);
     let result;
     switch (action) {
+      case 'commentRules':
+      case 'commentSave':
+      case 'commentToggle':
+      case 'commentDelete':
+      case 'commentMedia':
+      case 'commentDraft':
+        result = await commentAction(a, b);
+        break;
       case 'overview':
         result = {
           now: Date.now(),

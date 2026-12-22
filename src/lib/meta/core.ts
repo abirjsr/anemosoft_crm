@@ -1,4 +1,7 @@
 type GraphRow = {
+  caption?: string;
+  permalink?: string;
+  media_product_type?: string;
   subscribed_fields?: string[];
   id: string;
   name: string;

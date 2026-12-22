@@ -18,6 +18,7 @@ import { toast } from 'sonner';
 import { Ads, type Report } from './ads';
 import { CalendarView, Composer } from './publishing';
 import { Inbox } from './inbox';
+import { CommentRules } from './comment-rules';
 import { type Data, type Post, type Asset, api, Panel, format } from './shared';
 const tabs = {
   Overview: LayoutGrid,
@@ -35,6 +36,7 @@ const modules = {
   instagram: 'Instagram accounts',
   messenger_dm: 'Messenger replies',
   instagram_dm: 'Instagram DMs',
+  instagram_comments: 'Instagram comments + DM',
   businesses: 'Business managers',
   ads_read: 'Ad reporting',
   ads_manage: 'Ad management',
@@ -401,6 +403,15 @@ export default function Marketing() {
             edit(undefined);
             reload();
             go('Social calendar');
+          }}
+        />
+      )}
+      {admin && tab === 'Automation rules' && (
+        <CommentRules
+          data={data}
+          connect={() => {
+            selectModule('instagram_comments');
+            go('Integrations');
           }}
         />
       )}
