@@ -53,16 +53,26 @@ function Connections({
   const [mod, set] = useState(initial);
   const [options, show] = useState<Asset[]>([]);
   const [selected, pick] = useState<string[]>([]);
+  function choose(value: string) {
+    set(value);
+    show([]);
+    pick([]);
+  }
   return (
     <div className="grid gap-4 xl:grid-cols-2">
       <Panel title="Connect Meta assets">
+        <button
+          type="button"
+          aria-pressed={mod === 'instagram_comments'}
+          className={mod === 'instagram_comments' ? 'primary' : ''}
+          onClick={() => choose('instagram_comments')}
+        >
+          <Workflow size={16} /> Instagram comments + DM
+        </button>
         <select
+          aria-label="Meta integration"
           value={mod}
-          onChange={(e) => {
-            set(e.target.value);
-            show([]);
-            pick([]);
-          }}
+          onChange={(e) => choose(e.target.value)}
         >
           {Object.entries(modules).map(([k, v]) => (
             <option key={k} value={k}>
@@ -70,10 +80,18 @@ function Connections({
             </option>
           ))}
         </select>
-        <p>
-          Authorize each feature separately. After returning, list and select
-          the assets to use. Reconnect after expiry.
-        </p>
+        {mod === 'instagram_comments' ? (
+          <p>
+            Authorize comments, then choose List assets and connect your
+            Instagram profile. Subscribe to comments in Meta Webhooks before
+            enabling a rule in Automation rules.
+          </p>
+        ) : (
+          <p>
+            Authorize each feature separately. After returning, list and select
+            the assets to use. Reconnect after expiry.
+          </p>
+        )}
         <div className="flex flex-wrap gap-2">
           <button
             className="primary"
@@ -199,11 +217,14 @@ export default function Marketing() {
     if (process.env.NEXT_PUBLIC_META_ENABLED !== 'true') return;
     const t = setTimeout(() => {
       reload();
-      const state = new URLSearchParams(location.search).get('oauth');
-      if (state) {
-        const feature = new URLSearchParams(location.search).get('module');
+      const params = new URLSearchParams(location.search);
+      const state = params.get('oauth');
+      const feature = params.get('module');
+      if (state || feature === 'instagram_comments') {
         if (feature && Object.hasOwn(modules, feature)) selectModule(feature);
         go('Integrations');
+      }
+      if (state) {
         if (state === 'connected')
           toast.success('Authorized. Select your assets.');
         else
@@ -386,7 +407,10 @@ export default function Marketing() {
           </div>
         </>
       )}
-      {tab === 'Integrations' && (
+      {!admin && tab === 'Integrations' && (
+        <p>Only workspace owners and admins can connect Meta assets.</p>
+      )}
+      {admin && tab === 'Integrations' && (
         <Connections data={data} reload={reload} initial={initialModule} />
       )}
       {tab === 'Social calendar' && (
