@@ -1,4 +1,5 @@
 type GraphRow = {
+  timestamp?: string;
   caption?: string;
   permalink?: string;
   media_product_type?: string;
@@ -24,6 +25,7 @@ type GraphRow = {
   daily_budget: string;
 };
 type GraphResponse = {
+  permalink?: string;
   picture?: { data?: { url?: string } };
   data: GraphRow[];
   paging?: { next?: string; cursors?: { after: string } };

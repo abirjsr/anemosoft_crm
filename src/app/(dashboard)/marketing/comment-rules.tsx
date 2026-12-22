@@ -38,10 +38,12 @@ const empty = {
   tracking: false,
 };
 export function CommentRules({
+  initialPost,
   data,
   connect,
 }: {
   data: Data;
+  initialPost: string;
   connect: () => void;
 }) {
   const accounts = data.assets.filter((a) => a.kind === 'instagram');
@@ -52,9 +54,30 @@ export function CommentRules({
         p.module === 'instagram_comments' &&
         Date.parse(p.expires_at) > data.now
     );
-  const [form, set] = useState({ ...empty, asset: accounts[0]?.id || '' });
+  const [form, set] = useState({
+    ...empty,
+    media: initialPost,
+    asset: accounts[0]?.id || '',
+  });
   const [result, show] = useState<Results>();
-  const [posts, list] = useState<{ id: string; title: string }[]>([]);
+  const [posts, list] = useState<
+    { id: string; title: string; timestamp?: string; permalink?: string }[]
+  >([]);
+  const [cursor, more] = useState<string>();
+  const [loaded, mark] = useState(false);
+  const [search, find] = useState('');
+  const visible = posts.filter((p) =>
+    [p.title, p.id, p.permalink, p.timestamp && format(p.timestamp)]
+      .join(' ')
+      .toLowerCase()
+      .includes(search.trim().toLowerCase())
+  );
+  const clearPosts = () => {
+    list([]);
+    mark(false);
+    more(undefined);
+    find('');
+  };
   const [busy, lock] = useState(false);
   const [filter, choose] = useState('');
   const [test, tryText] = useState('');
@@ -90,8 +113,22 @@ export function CommentRules({
     lock(true);
     try {
       const r = await api(name, input);
-      if (name === 'commentMedia') list(r);
-      else if (name === 'commentDraft')
+      if (name === 'commentMedia') {
+        const items: typeof posts = Array.isArray(r) ? r : r.items;
+        list((old) =>
+          Array.from(
+            new Map(
+              [...('after' in input ? old : []), ...items].map((p) => [p.id, p])
+            ).values()
+          ).sort(
+            (a, b) =>
+              (Date.parse(b.timestamp || '') || 0) -
+              (Date.parse(a.timestamp || '') || 0)
+          )
+        );
+        more(r.after);
+        mark(true);
+      } else if (name === 'commentDraft')
         change(
           'variants',
           [form.variants, r.text.replace(/[\r\n]+/g, ' ')]
@@ -150,7 +187,7 @@ export function CommentRules({
                   value={form.asset}
                   onChange={(e) => {
                     set({ ...form, asset: e.target.value, media: '' });
-                    list([]);
+                    clearPosts();
                   }}
                 >
                   <option value="">Select account</option>
@@ -176,11 +213,18 @@ export function CommentRules({
                     onChange={(e) => change('media', e.target.value)}
                   >
                     <option value="">All posts and Reels</option>
-                    {form.media && !posts.some((p) => p.id === form.media) && (
-                      <option value={form.media}>Media {form.media}</option>
-                    )}
-                    {posts.map((p) => (
+                    {form.media &&
+                      !visible.some((p) => p.id === form.media) && (
+                        <option value={form.media}>
+                          {form.media.startsWith('https://')
+                            ? 'Linked post'
+                            : 'Media'}{' '}
+                          · {form.media}
+                        </option>
+                      )}
+                    {visible.map((p) => (
                       <option key={p.id} value={p.id}>
+                        {p.timestamp ? format(p.timestamp) + ' · ' : ''}
                         {p.title} · {p.id}
                       </option>
                     ))}
@@ -191,19 +235,74 @@ export function CommentRules({
                   disabled={!ready(form.asset)}
                   onClick={() => action('commentMedia', { asset: form.asset })}
                 >
-                  Load latest 50
+                  {loaded ? 'Refresh posts' : 'Load latest 50'}
                 </button>
               </div>
+              {loaded && (
+                <>
+                  <input
+                    value={search}
+                    onChange={(e) => find(e.target.value)}
+                    aria-label="Search loaded posts"
+                    placeholder="Search caption, date, shortcode or ID"
+                  />
+                  <p role="status">
+                    {visible.length} of {posts.length} posts · newest first.
+                    Select one below or paste its link.
+                  </p>
+                  {!!visible.length && (
+                    <div className="grid max-h-48 min-w-0 gap-2 overflow-auto">
+                      {visible.map((p) => (
+                        <button
+                          type="button"
+                          key={p.id}
+                          aria-pressed={form.media === p.id}
+                          className={form.media === p.id ? 'primary' : ''}
+                          style={{
+                            display: 'block',
+                            whiteSpace: 'normal',
+                            textAlign: 'left',
+                          }}
+                          onClick={() => change('media', p.id)}
+                        >
+                          <small className="block">
+                            {p.timestamp && format(p.timestamp)} · {p.id}
+                          </small>
+                          {p.title}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {cursor && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        action('commentMedia', {
+                          asset: form.asset,
+                          after: cursor,
+                        })
+                      }
+                    >
+                      Load more posts
+                    </button>
+                  )}
+                </>
+              )}
               <label>
-                Media ID (optional for older posts)
+                Instagram post / Reel link or media ID
                 <input
-                  inputMode="numeric"
-                  pattern="[0-9]{1,32}"
-                  placeholder="Leave blank for all posts"
+                  placeholder="https://www.instagram.com/p/…/"
                   value={form.media}
                   onChange={(e) => change('media', e.target.value.trim())}
                 />
               </label>
+              <p>
+                {form.media
+                  ? form.media.startsWith('https://')
+                    ? 'Only this linked post. Instagram must deliver comments and allow access to its permalink.'
+                    : 'Only the selected media ID.'
+                  : 'No post selected · applies to all posts and Reels.'}
+              </p>
               <label>
                 Exact keywords · comma separated
                 <input
@@ -392,7 +491,7 @@ export function CommentRules({
                             keywords: r.keywords.join(', '),
                             variants: r.variants.join('\n'),
                           });
-                          list([]);
+                          clearPosts();
                           tryText('');
                         }}
                       >

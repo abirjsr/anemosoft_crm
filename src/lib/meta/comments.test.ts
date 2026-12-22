@@ -1,6 +1,7 @@
 import { it, expect, vi, afterEach } from 'vitest';
 import {
   matchComment,
+  mediaTarget,
   destination,
   parseKeywords,
   runComment,
@@ -28,6 +29,22 @@ const value = {
   text: ' Edit ',
 };
 const c = { field: 'comments', value };
+it('limits shared Instagram URLs to the selected post across reel and post formats', () => {
+  const url = mediaTarget('https://www.instagram.com/p/Ab_cd-92/?igsh=ignore');
+  expect(mediaTarget('https://instagram.com/reel/Ab_cd-92/')).toBe(url);
+  expect(mediaTarget('12345')).toBe('12345');
+  expect(() =>
+    mediaTarget('https://instagram.com.example/p/Ab_cd-92')
+  ).toThrow();
+  expect(() => mediaTarget('https://instagram.com/test/')).toThrow();
+  const byLink = { ...rule, media: url, id: 'linked' };
+  expect(matchComment(entry, c, [rule, byLink], time, url)?.rule_id).toBe(
+    'linked'
+  );
+  expect(
+    matchComment(entry, c, [byLink], time, url.toLowerCase())
+  ).toBeUndefined();
+});
 const rule = {
   id: 'rule',
   media: null,

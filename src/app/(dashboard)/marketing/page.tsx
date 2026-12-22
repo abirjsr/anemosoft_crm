@@ -201,6 +201,7 @@ function Connections({
 export default function Marketing() {
   const [tab, go] = useState('Overview');
   const [initialModule, selectModule] = useState('facebook');
+  const [initialPost, setInitialPost] = useState('');
   const [data, set] = useState<Data>();
   const [failure, fail] = useState('');
   const [post, edit] = useState<Post>();
@@ -220,6 +221,11 @@ export default function Marketing() {
       const params = new URLSearchParams(location.search);
       const state = params.get('oauth');
       const feature = params.get('module');
+      const postCode = params.get('instagramPost');
+      if (!state && postCode && /^[A-Za-z0-9_-]{5,64}$/.test(postCode)) {
+        setInitialPost('https://www.instagram.com/p/' + postCode + '/');
+        go('Automation rules');
+      }
       if (state || feature === 'instagram_comments') {
         if (feature && Object.hasOwn(modules, feature)) selectModule(feature);
         go('Integrations');
@@ -432,6 +438,7 @@ export default function Marketing() {
       )}
       {admin && tab === 'Automation rules' && (
         <CommentRules
+          initialPost={initialPost}
           data={data}
           connect={() => {
             selectModule('instagram_comments');
@@ -439,7 +446,7 @@ export default function Marketing() {
           }}
         />
       )}
-      {['Social inbox', 'Automation rules'].includes(tab) && (
+      {(tab === 'Social inbox' || (tab === 'Automation rules' && admin)) && (
         <Inbox data={data} rules={tab === 'Automation rules'} reload={reload} />
       )}
       {['Ads manager', 'Campaign analytics'].includes(tab) && (

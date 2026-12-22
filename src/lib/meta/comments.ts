@@ -51,6 +51,7 @@ function trackingOrigin() {
   return new URL(link(base)).origin;
 }
 type Input = {
+  after?: string;
   action: string;
   id: string;
   asset: string;
@@ -96,16 +97,22 @@ export async function commentAction(a: string, b: Input) {
   if (b.action === 'commentMedia') {
     const t = await channel(a, uuid(b.asset));
     const result = await graph(id(t.remote) + '/media', t.token, {
-      fields: 'id,caption,permalink,media_product_type',
+      fields: 'id,caption,permalink,media_product_type,timestamp',
       limit: '50',
+      ...(b.after ? { after: str(b.after, 8192) } : {}),
     });
-    return result.data.map((m) => ({
-      id: id(m.id),
-      title:
-        (m.media_product_type || 'Post') +
-        ' · ' +
-        (m.caption || m.permalink || m.id).slice(0, 80),
-    }));
+    return {
+      after: result.paging?.next ? result.paging.cursors?.after : undefined,
+      items: result.data.map((m) => ({
+        timestamp: m.timestamp,
+        permalink: m.permalink,
+        id: id(m.id),
+        title:
+          (m.media_product_type || 'Post') +
+          ' · ' +
+          (m.caption || m.permalink || m.id).slice(0, 80),
+      })),
+    };
   }
   if (b.action === 'commentDelete') {
     unwrap(
@@ -162,7 +169,7 @@ export async function commentAction(a: string, b: Input) {
   const row = {
     account_id: a,
     asset: target.id,
-    media: b.media ? id(b.media) : null,
+    media: b.media ? mediaTarget(b.media) : null,
     keywords: parseKeywords(b.keywords),
     message: str(b.message, 900),
     destination: destination(b.destination),
@@ -189,6 +196,18 @@ export async function commentAction(a: string, b: Input) {
   unwrap(await query.select('id').single());
 }
 
+export function mediaTarget(value: string) {
+  if (/^\d{1,32}$/.test(value)) return id(value);
+  const parts =
+    /^https:\/\/(?:www\.|m\.)?instagram\.com\/(?:[a-zA-Z0-9_.]+\/)?(?:p|reel|reels|tv)\/([A-Za-z0-9_-]{5,64})\/?(?:[?#].*)?$/.exec(
+      str(value)
+    );
+  check(
+    parts,
+    'Use the full Instagram post or Reel link, or a numeric media ID.'
+  );
+  return 'https://www.instagram.com/p/' + parts[1] + '/';
+}
 type Change = {
   field: string;
   value?: {
@@ -210,7 +229,8 @@ export function matchComment(
   entry: Entry,
   c: Change,
   active: Rule[],
-  now = Date.now()
+  now = Date.now(),
+  permalink?: string
 ) {
   const v = c.value;
   if (
@@ -240,8 +260,9 @@ export function matchComment(
       Math.floor(Date.parse(r.updated_at) / 1000) <= Math.floor(time / 1000)
   );
   const rule =
-    candidates.find((r) => r.media === v.media?.id) ||
-    candidates.find((r) => !r.media);
+    candidates.find(
+      (r) => r.media === v.media?.id || (!!permalink && r.media === permalink)
+    ) || candidates.find((r) => !r.media);
   if (rule)
     return {
       rule_id: rule.id,
@@ -272,8 +293,37 @@ export async function enqueueComments(entries: Entry[]) {
         .eq('enabled', true)
         .order('created_at')
     );
+    const links = new Map<string, string>();
     for (const c of entry.changes) {
-      const item = matchComment(entry, c, active);
+      const media = c.value?.media?.id;
+      if (
+        media &&
+        c.field === 'comments' &&
+        !c.value?.parent_id &&
+        c.value?.from?.id !== entry.id &&
+        typeof c.value?.text === 'string' &&
+        active.some(
+          (r) =>
+            r.media?.startsWith('https://') &&
+            r.keywords.includes(normalizeComment(c.value!.text!))
+        ) &&
+        !links.has(media)
+      ) {
+        // Only look up the media ID from the signed webhook. Never fetch a pasted URL.
+        const target = await channel(a, key);
+        const remote = await graph(id(media), target.token, {
+          fields: 'permalink',
+        });
+        check(remote.permalink, 'Missing post permalink');
+        links.set(media, mediaTarget(remote.permalink));
+      }
+      const item = matchComment(
+        entry,
+        c,
+        active,
+        Date.now(),
+        media ? links.get(media) : undefined
+      );
       if (!item) continue;
       const rule = active.find((r) => r.id === item.rule_id)!;
       const { error } = await db()
