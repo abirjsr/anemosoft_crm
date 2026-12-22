@@ -1,4 +1,5 @@
 type GraphRow = {
+  subscribed_fields?: string[];
   id: string;
   name: string;
   account_id: string;

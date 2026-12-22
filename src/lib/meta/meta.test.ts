@@ -135,3 +135,48 @@ it('rejects activation and changes to existing budgets while live spending is di
       >[2])
     ).rejects.toThrow('disabled');
 });
+
+import { enableInstagramPage } from './oauth';
+it('installs Instagram on the linked Page without requesting Messenger messages', async () => {
+  vi.stubEnv('META_SOCIAL_VERSION', 'v25.0');
+  vi.stubEnv('META_APP_ID', '123');
+  const f = vi
+    .fn()
+    .mockResolvedValueOnce(
+      Response.json({ data: [{ id: '999', subscribed_fields: ['messages'] }] })
+    )
+    .mockResolvedValueOnce(Response.json({ success: true }));
+  vi.stubGlobal('fetch', f);
+  await enableInstagramPage('456', 'page-token');
+  expect(f).toHaveBeenCalledTimes(2);
+  const [url, req] = f.mock.calls[1];
+  expect(url).toBe('https://graph.facebook.com/v25.0/456/subscribed_apps');
+  expect(req.method).toBe('POST');
+  expect(req.body.get('subscribed_fields')).toBe('feed');
+  expect(req.headers.Authorization).toBe('Bearer page-token');
+  expect(scope('instagram_dm').split(',')).not.toContain('pages_messaging');
+});
+it('keeps an existing Page subscription and stops on denied or unconfirmed subscriptions', async () => {
+  vi.stubEnv('META_SOCIAL_VERSION', 'v25.0');
+  vi.stubEnv('META_APP_ID', '123');
+  const f = vi
+    .fn()
+    .mockResolvedValueOnce(
+      Response.json({ data: [{ id: '123', subscribed_fields: ['messages'] }] })
+    );
+  vi.stubGlobal('fetch', f);
+  await enableInstagramPage('456', 'sample');
+  expect(f).toHaveBeenCalledTimes(1);
+  f.mockResolvedValueOnce(
+    Response.json({ error: { code: 200 } }, { status: 403 })
+  );
+  await expect(enableInstagramPage('456', 'sample')).rejects.toThrow(
+    'read linked Page subscription (Meta 200)'
+  );
+  f.mockResolvedValueOnce(Response.json({ data: [] })).mockResolvedValueOnce(
+    Response.json({ success: false })
+  );
+  await expect(enableInstagramPage('456', 'sample')).rejects.toThrow(
+    'did not confirm'
+  );
+});

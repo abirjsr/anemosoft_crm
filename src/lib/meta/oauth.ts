@@ -17,6 +17,7 @@ import {
   asset,
   audit,
   GraphError,
+  Problem,
 } from './core';
 export const scopes: Record<string, string> = {
   messenger_dm: 'pages_show_list,pages_manage_metadata,pages_messaging',
@@ -249,6 +250,51 @@ export async function finish(
   await audit(account, actor, 'authorized', module);
   return { module, status: 'connected' };
 }
+// Instagram messages are selected on the Instagram webhook object.
+// The linked Page only needs an app subscription. Page "messages" would
+// request Messenger access (pages_messaging) outside the Instagram grant.
+export async function enableInstagramPage(page: string, token: string) {
+  const path = id(page) + '/subscribed_apps';
+  const app = clientId();
+  let step = 'read';
+  try {
+    let after = '';
+    for (let i = 0; i < 50; i++) {
+      const result = await graph(path, token, after ? { after } : {});
+      const current = result.data.find((row) => String(row.id) === app);
+      if (current && current.subscribed_fields?.length) return;
+      if (current && !Array.isArray(current.subscribed_fields))
+        throw new Problem(
+          'Page subscription fields unavailable. Check Meta app access.'
+        );
+      if (current || !result.paging?.next) break;
+      check(i < 49, 'Too many Page subscriptions');
+      after = str(result.paging.cursors?.after, 8192);
+    }
+    step = 'enable';
+    const result = await graph(
+      path,
+      token,
+      { subscribed_fields: 'feed' },
+      true
+    );
+    check(
+      result.success === true,
+      'Meta did not confirm the linked Page subscription.'
+    );
+  } catch (error) {
+    if (error instanceof GraphError) {
+      throw new Problem(
+        'Could not ' +
+          step +
+          ' linked Page subscription (Meta ' +
+          error.code +
+          '). Check pages_manage_metadata and access to the linked Facebook Page.'
+      );
+    }
+    throw error;
+  }
+}
 export async function discover(
   account: string,
   actor: string,
@@ -282,6 +328,8 @@ export async function discover(
     const a = options.find((x) => x.remote === id(key));
     check(a && a.token, 'Unavailable account');
     const { token, ...fields } = a;
+    if (module === 'instagram_dm')
+      await enableInstagramPage(id(a.parent), token);
     const row = unwrap(
       await db()
         .from('meta_assets')
@@ -292,7 +340,7 @@ export async function discover(
         .select('id')
         .single()
     );
-    if (module.endsWith('dm'))
+    if (module === 'messenger_dm')
       await graph(
         (a.parent || a.remote) + '/subscribed_apps',
         token,
