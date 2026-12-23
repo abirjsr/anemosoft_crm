@@ -18,7 +18,12 @@ export type Post = {
   attempts: number;
   zone: string;
 };
-type Grant = { module: string; expires_at: string; asset: string };
+type Grant = {
+  module: string;
+  expires_at: string;
+  asset: string;
+  ai_since?: string | null;
+};
 export type Data = {
   now: number;
   role: string;
@@ -32,6 +37,7 @@ export type Data = {
     asset: string;
     peer: string;
     human: boolean;
+    ai_count?: number;
     inbound: string;
   }[];
   rules: {

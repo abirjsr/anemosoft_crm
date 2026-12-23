@@ -14,6 +14,7 @@ import {
 } from './core';
 import { loadAiConfig } from '@/lib/ai/config';
 import { generateReply } from '@/lib/ai/generate';
+import { autoSocial } from './social-ai';
 export function signed(raw: string, signature: string) {
   const hash = createHmac('sha256', env('META_APP_SECRET').split(',')[0].trim())
     .update(raw)
@@ -31,7 +32,13 @@ export function matches(body: string, r: { keyword: string; exact: boolean }) {
   const t = body.trim().toLowerCase();
   return r.exact ? t === r.keyword : t.includes(r.keyword);
 }
-export async function reply(a: string, key: string, body: string, bot = false) {
+export async function reply(
+  a: string,
+  key: string,
+  body: string,
+  bot = false,
+  expectedInbound?: string
+) {
   const t = unwrap(
     await scoped(a, 'social_conversations').eq('id', uuid(key)).single()
   );
@@ -44,7 +51,10 @@ export async function reply(a: string, key: string, body: string, bot = false) {
     await scoped(a, 'social_conversations').eq('id', key).single()
   );
   check(
-    eligible(current.inbound) && (!bot || !current.human),
+    eligible(current.inbound) &&
+      (!bot || !current.human) &&
+      (!expectedInbound ||
+        Date.parse(current.inbound) === Date.parse(expectedInbound)),
     'Reply window closed or human takeover active'
   );
   const result = await graph(
@@ -64,28 +74,31 @@ export async function reply(a: string, key: string, body: string, bot = false) {
         account_id: a,
         thread: key,
         mid: str(result.message_id),
-        direction: bot ? 'bot' : 'out',
+        direction: expectedInbound ? 'ai' : bot ? 'bot' : 'out',
         body,
       })
   );
 }
-export async function inbound(payload: {
-  object: string;
-  entry: {
-    id: string;
-    messaging?: {
-      message?: {
-        mid: string;
-        is_echo?: boolean;
-        is_deleted?: boolean;
-        text?: string;
-      };
-      recipient: { id: string };
-      sender: { id: string };
-      timestamp: number;
+export async function inbound(
+  payload: {
+    object: string;
+    entry: {
+      id: string;
+      messaging?: {
+        message?: {
+          mid: string;
+          is_echo?: boolean;
+          is_deleted?: boolean;
+          text?: string;
+        };
+        recipient: { id: string };
+        sender: { id: string };
+        timestamp: number;
+      }[];
     }[];
-  }[];
-}) {
+  },
+  defer?: (task: () => Promise<void>) => void
+) {
   if (!['page', 'instagram'].includes(payload.object)) return;
   const ig = payload.object === 'instagram';
   for (const entry of payload.entry) {
@@ -101,7 +114,7 @@ export async function inbound(payload: {
     if (!channel) continue;
     const a = channel.account_id;
     const permission = unwrap(
-      await scoped(a, 'meta_asset_permissions', 'asset')
+      await scoped(a, 'meta_asset_permissions', 'asset,ai_since')
         .eq('asset', channel.id)
         .gt('expires_at', new Date().toISOString())
         .eq('module', ig ? 'instagram_dm' : 'messenger_dm')
@@ -145,6 +158,21 @@ export async function inbound(payload: {
         } catch {
           await audit(a, null, 'auto-reply failed', thread);
         }
+      } else if (permission.ai_since && body.trim() && defer) {
+        defer(() =>
+          autoSocial(
+            {
+              account: a,
+              asset: channel.id,
+              thread,
+              mid: m.mid,
+              sent: sent_at,
+              since: permission.ai_since,
+              module: ig ? 'instagram_dm' : 'messenger_dm',
+            },
+            (sent, text) => reply(a, thread, text, true, sent)
+          )
+        );
       }
     }
   }

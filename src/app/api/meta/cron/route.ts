@@ -1,6 +1,9 @@
 import { db } from '@/lib/meta/core';
 import { runOne } from '@/lib/meta/posts';
 import { runComment } from '@/lib/meta/comments';
+import { loadAiConfig } from '@/lib/ai/config';
+import { validateAiCredentials } from '@/lib/ai/validate';
+import { AiError } from '@/lib/ai/types';
 export const maxDuration = 60;
 export async function GET(req: Request) {
   if (
@@ -29,9 +32,25 @@ export async function POST(req: Request) {
     .delete()
     .eq('id', token)
     .gt('expires_at', new Date().toISOString())
-    .select('probe')
+    .select('probe,ai_probe_account')
     .maybeSingle();
   if (error || !data) return new Response(null, { status: 403 });
+  if (data.probe && data.ai_probe_account) {
+    try {
+      const config = await loadAiConfig(db(), data.ai_probe_account);
+      if (!config) return Response.json({ probe: true, ai: 'inactive' });
+      await validateAiCredentials(config);
+      return Response.json({ probe: true, ai: 'ok' });
+    } catch (e) {
+      return Response.json({
+        probe: true,
+        ai:
+          e instanceof AiError && /^[a-z_]{2,32}$/.test(e.code)
+            ? e.code
+            : 'unavailable',
+      });
+    }
+  }
   if (data.probe) return Response.json({ probe: true });
   return drain();
 }

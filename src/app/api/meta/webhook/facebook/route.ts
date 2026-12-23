@@ -1,4 +1,5 @@
 import { receive } from '../receive';
+export const maxDuration = 60;
 import { verifyChannel } from '../verify';
 // Production verifier only. Set the server variable below to rotate.
 const verifier = Buffer.from(

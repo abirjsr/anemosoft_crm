@@ -39,6 +39,64 @@ export function Inbox({
   if (rules)
     return (
       <div className="grid gap-4 lg:grid-cols-2">
+        <div className="lg:col-span-2">
+          <Panel title="AI auto-replies">
+            <p>
+              Keyword rules run first. AI uses your business instructions and
+              knowledge base for other text messages. After 3 AI replies or when
+              help is needed, a person takes over.
+            </p>
+            {data.permissions
+              .filter((p) =>
+                ['messenger_dm', 'instagram_dm'].includes(p.module)
+              )
+              .map((p) => {
+                const on = !!p.ai_since;
+                const expired = Date.parse(p.expires_at) <= data.now;
+                return (
+                  <div
+                    key={p.asset}
+                    className="flex w-full flex-wrap items-center justify-between gap-2 border-t pt-3"
+                  >
+                    <div>
+                      <strong>{name(p.asset)}</strong>
+                      <p>
+                        {expired
+                          ? 'Reconnect messaging'
+                          : on
+                            ? 'AI enabled'
+                            : 'AI off'}
+                      </p>
+                    </div>
+                    <button
+                      className={on ? '' : 'primary'}
+                      disabled={busy || (!on && expired)}
+                      onClick={() => {
+                        if (
+                          !on &&
+                          !confirm(
+                            'Enable automatic replies for ' +
+                              name(p.asset) +
+                              '? Recent messages will be shared with your configured AI provider. Usage charges may apply.'
+                          )
+                        )
+                          return;
+                        run(async () => {
+                          await api('socialAi', {
+                            asset: p.asset,
+                            enabled: !on,
+                          });
+                          reload();
+                        });
+                      }}
+                    >
+                      {on ? 'Disable AI' : 'Enable AI'}
+                    </button>
+                  </div>
+                );
+              })}
+          </Panel>
+        </div>
         <Panel title="Keyword response">
           <form
             className="grid w-full gap-3"
@@ -101,6 +159,7 @@ export function Inbox({
             onClick={() => run(() => open(t.id))}
           >
             {name(t.asset)} · {t.peer}
+            {t.human ? ' · Human takeover' : ''}
           </button>
         ))}
       </Panel>
@@ -108,6 +167,10 @@ export function Inbox({
         {thread ? (
           <>
             <p>Last inbound · {format(thread.inbound)}</p>
+            <p>
+              AI replies reserved · {thread.ai_count ?? 0}/3{' '}
+              {thread.human ? ' · Human takeover' : ''}
+            </p>
             <button
               onClick={() =>
                 api('takeover', { id, human: !thread.human }).then(reload)
@@ -124,6 +187,7 @@ export function Inbox({
                 }
                 key={m.id}
               >
+                {m.direction === 'ai' && <strong>AI · </strong>}
                 {m.body}
               </p>
             ))}

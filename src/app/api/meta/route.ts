@@ -1,6 +1,7 @@
 import { ads } from '@/lib/meta/ads';
 import { commentAction } from '@/lib/meta/comments';
 import { inbox } from '@/lib/meta/dm';
+import { toggleSocialAi } from '@/lib/meta/social-ai';
 import { save, change, upload, media } from '@/lib/meta/posts';
 import {
   requireRole,
@@ -44,6 +45,10 @@ export async function POST(req: Request) {
     if (action !== 'overview') await audit(a, u, action);
     let result;
     switch (action) {
+      case 'socialAi':
+        await toggleSocialAi(a, b.asset, b.enabled);
+        result = { ok: true };
+        break;
       case 'commentRules':
       case 'commentSave':
       case 'commentToggle':
@@ -78,7 +83,11 @@ export async function POST(req: Request) {
           ),
           assets: unwrap(await scoped(a, 'meta_assets')),
           permissions: unwrap(
-            await scoped(a, 'meta_asset_permissions', 'asset,module,expires_at')
+            await scoped(
+              a,
+              'meta_asset_permissions',
+              'asset,module,expires_at,ai_since'
+            )
           ),
           connections: unwrap(
             await scoped(a, 'meta_connections', 'module,expires_at').eq(
